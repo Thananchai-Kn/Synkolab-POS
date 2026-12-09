@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createOrder, syncPendingOrders } from './features/orders/orderRepository';
 import type { CartItem, CreateOrderPayload, Product, ServiceType } from './types/pos';
-import { isBackendConfigured, supabase } from './lib/supabase';
+import { isBackendConfigured } from './lib/supabase';
 import { currentSession, onAuthChange, signIn, signOut } from './lib/auth';
 import { loadCatalog } from './lib/catalogRepository';
 import type { Session } from '@supabase/supabase-js';
