@@ -66,7 +66,7 @@ erDiagram
 ## Current limitations
 
 - The migration and UI are an alpha foundation, not production certification.
-- Authentication screens and a manager-only Back Office UI are not implemented yet.
+- A manager-only Back Office UI is not implemented yet; staff authentication and database-backed catalog loading are now wired in the alpha client.
 - Product cards currently use neutral placeholders until image storage and real catalog content are approved.
 - QR payment is represented as a pending payment method; provider verification/webhook is not connected.
 - Thermal ESC/POS, cash drawer, LAN discovery, and Android print bridge are future adapters.

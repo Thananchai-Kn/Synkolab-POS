@@ -37,9 +37,9 @@ Set only the project URL and public anon key in `.env.local`. Never put a servic
 1. Create the user through Supabase Auth.
 2. Insert one row into `profiles` for the Auth user UUID.
 3. Insert one `branch_members` row with `owner` or `manager` for the seeded branch.
-4. Sign in from the POS after the authentication screen is enabled.
+4. Sign in from the POS. When `.env.local` is configured, the client shows the Supabase Auth screen instead of demo mode.
 
-The current alpha UI uses the seeded branch and terminal IDs and is intended for local development only.
+The current alpha UI uses the seeded branch and terminal IDs and is intended for local development only. The catalog is loaded from `products`, `categories`, and `product_prices` after login; if the catalog query fails, the client keeps a read-only demo catalog visible and reports the fallback.
 
 ## 5. Run
 

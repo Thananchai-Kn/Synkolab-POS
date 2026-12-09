@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createOrder, syncPendingOrders } from './features/orders/orderRepository';
 import type { CartItem, CreateOrderPayload, Product, ServiceType } from './types/pos';
-import { isBackendConfigured } from './lib/supabase';
+import { isBackendConfigured, supabase } from './lib/supabase';
+import { currentSession, onAuthChange, signIn, signOut } from './lib/auth';
+import { loadCatalog } from './lib/catalogRepository';
+import type { Session } from '@supabase/supabase-js';
 
 const BRANCH_ID = '00000000-0000-0000-0000-000000000101';
 const TERMINAL_ID = '00000000-0000-0000-0000-000000000201';
@@ -17,11 +20,28 @@ const money = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB
 
 export function App() {
   const customerDisplay = new URLSearchParams(window.location.search).get('display') === 'customer';
+  const [session, setSession] = useState<Session | null | undefined>(isBackendConfigured ? undefined : null);
+  const [products, setProducts] = useState<Product[]>(demoProducts);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [category, setCategory] = useState('ทั้งหมด');
   const [serviceType, setServiceType] = useState<ServiceType>('dine_in');
   const [notice, setNotice] = useState('พร้อมรับออร์เดอร์');
   const [online, setOnline] = useState(navigator.onLine);
+
+  useEffect(() => {
+    if (!isBackendConfigured) return;
+    let mounted = true;
+    void currentSession().then((value) => { if (mounted) setSession(value); }).catch(() => { if (mounted) setSession(null); });
+    const unsubscribe = onAuthChange((_event, value) => { if (mounted) setSession(value); });
+    return () => { mounted = false; unsubscribe?.(); };
+  }, []);
+
+  useEffect(() => {
+    if (!isBackendConfigured || !session) return;
+    void loadCatalog(BRANCH_ID).then((items) => {
+      if (items.length) setProducts(items);
+    }).catch(() => setNotice('โหลดเมนูจาก Supabase ไม่สำเร็จ ใช้เมนูสำรองชั่วคราว'));
+  }, [session]);
 
   useEffect(() => {
     const setConnection = () => setOnline(navigator.onLine);
@@ -33,8 +53,8 @@ export function App() {
     };
   }, []);
 
-  const categories = ['ทั้งหมด', ...new Set(demoProducts.map((product) => product.category))];
-  const visibleProducts = category === 'ทั้งหมด' ? demoProducts : demoProducts.filter((product) => product.category === category);
+  const categories = ['ทั้งหมด', ...new Set(products.map((product) => product.category))];
+  const visibleProducts = category === 'ทั้งหมด' ? products : products.filter((product) => product.category === category);
   const total = useMemo(() => cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0), [cart]);
 
   function addProduct(product: Product) {
@@ -72,6 +92,9 @@ export function App() {
     setNotice(count ? `ซิงค์ออร์เดอร์ ${count} รายการแล้ว` : 'ยังไม่มีออร์เดอร์ที่รอซิงค์');
   }
 
+  if (isBackendConfigured && session === undefined) return <div className="loading-screen">กำลังตรวจสอบการเข้าสู่ระบบ</div>;
+  if (isBackendConfigured && !session) return <LoginScreen />;
+
   if (customerDisplay) return <CustomerDisplay cart={cart} total={total} />;
 
   return (
@@ -90,12 +113,12 @@ export function App() {
       <section className="workspace">
         <header className="topbar">
           <div><span className="eyebrow">STAFF POS / TERMINAL T01</span><h1>รายการขาย</h1></div>
-          <div className="top-actions"><button className="quiet-button" onClick={sync}>ซิงค์ข้อมูล</button><span className="backend-badge">{isBackendConfigured ? 'Supabase พร้อมใช้' : 'โหมดเตรียมเชื่อมต่อ'}</span></div>
+          <div className="top-actions"><button className="quiet-button" onClick={sync}>ซิงค์ข้อมูล</button>{session && <button className="quiet-button" onClick={() => void signOut()}>ออกจากระบบ</button>}<span className="backend-badge">{isBackendConfigured ? 'Supabase พร้อมใช้' : 'โหมดเตรียมเชื่อมต่อ'}</span></div>
         </header>
         <div className="content-grid">
           <section className="catalog-panel">
             <div className="category-tabs">{categories.map((item) => <button key={item} className={category === item ? 'category-tab selected' : 'category-tab'} onClick={() => setCategory(item)}>{item}</button>)}</div>
-            <div className="product-grid">{visibleProducts.map((product) => <button className="product-card" key={product.id} onClick={() => addProduct(product)}><div className="product-image"><span>{product.sku}</span></div><div className="product-name">{product.name_th}</div><div className="product-name-en">{product.name_en}</div><div className="product-price">{money.format(product.price)}</div></button>)}</div>
+            <div className="product-grid">{visibleProducts.map((product) => <button className="product-card" key={product.id} onClick={() => addProduct(product)}><div className="product-image">{product.image_path ? <img src={product.image_path} alt="" /> : <span>{product.sku}</span>}</div><div className="product-name">{product.name_th}</div><div className="product-name-en">{product.name_en}</div><div className="product-price">{money.format(product.price)}</div></button>)}</div>
           </section>
           <aside className="order-panel">
             <div className="order-heading"><div><span className="eyebrow">CURRENT ORDER</span><h2>ออร์เดอร์ใหม่</h2></div><button className="clear-button" onClick={() => setCart([])}>ล้าง</button></div>
@@ -109,6 +132,23 @@ export function App() {
       </section>
     </main>
   );
+}
+
+function LoginScreen() {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true); setError('');
+    try { await signIn(email.trim(), password); }
+    catch { setError('เข้าสู่ระบบไม่สำเร็จ กรุณาตรวจสอบอีเมลและรหัสผ่าน'); }
+    finally { setBusy(false); }
+  }
+
+  return <main className="auth-screen"><form className="auth-card" onSubmit={submit}><div className="brand-mark">SYNKOLAB</div><div className="brand-subtitle">SANIT Coffee & Bar</div><span className="eyebrow">STAFF ACCESS</span><h1>เข้าสู่ระบบ POS</h1><label>อีเมล<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" required /></label><label>รหัสผ่าน<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required /></label>{error && <p className="auth-error">{error}</p>}<button className="pay-button cash" disabled={busy}>{busy ? 'กำลังตรวจสอบ' : 'เข้าสู่ระบบ'}</button><p className="auth-help">บัญชีผู้ใช้และสิทธิ์สาขาจัดการผ่าน Supabase Auth</p></form></main>;
 }
 
 function CustomerDisplay({ cart, total }: { cart: CartItem[]; total: number }) {
