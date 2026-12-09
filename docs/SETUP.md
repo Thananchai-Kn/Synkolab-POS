@@ -1,0 +1,61 @@
+# Setup: Synkolab POS v1.0
+
+## 1. Install dependencies
+
+```bash
+npm install
+```
+
+## 2. Create a Supabase project
+
+Create a new Supabase project dedicated to POS. Do not point it at the backoffice MySQL database and do not commit credentials.
+
+Apply the migration and demo seed using the Supabase CLI or SQL editor:
+
+```bash
+supabase db push
+```
+
+The migration is:
+
+`supabase/migrations/20261209000100_pos_v1_core.sql`
+
+The seed is:
+
+`supabase/seed/001_demo_data.sql`
+
+## 3. Configure the browser client
+
+```bash
+cp .env.example .env.local
+```
+
+Set only the project URL and public anon key in `.env.local`. Never put a service-role key in Vite environment variables.
+
+## 4. Bootstrap the first staff user
+
+1. Create the user through Supabase Auth.
+2. Insert one row into `profiles` for the Auth user UUID.
+3. Insert one `branch_members` row with `owner` or `manager` for the seeded branch.
+4. Sign in from the POS after the authentication screen is enabled.
+
+The current alpha UI uses the seeded branch and terminal IDs and is intended for local development only.
+
+## 5. Run
+
+```bash
+npm run dev
+```
+
+Customer Display preview:
+
+`http://localhost:5173/?display=customer`
+
+## 6. Verification
+
+```bash
+npm test
+npm run build
+```
+
+The current test suite validates project structure, migration safety markers, and absence of committed secret values. Full database/RLS tests require a disposable Supabase project and are intentionally not run against production.

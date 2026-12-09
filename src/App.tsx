@@ -1,0 +1,116 @@
+import { useEffect, useMemo, useState } from 'react';
+import { createOrder, syncPendingOrders } from './features/orders/orderRepository';
+import type { CartItem, CreateOrderPayload, Product, ServiceType } from './types/pos';
+import { isBackendConfigured } from './lib/supabase';
+
+const BRANCH_ID = '00000000-0000-0000-0000-000000000101';
+const TERMINAL_ID = '00000000-0000-0000-0000-000000000201';
+
+const demoProducts: Product[] = [
+  { id: '00000000-0000-0000-0000-000000002001', sku: 'COF-001', name_th: 'อเมริกาโน่', name_en: 'Americano', price: 65, category: 'กาแฟ' },
+  { id: '00000000-0000-0000-0000-000000002002', sku: 'COF-002', name_th: 'ลาเต้', name_en: 'Latte', price: 85, category: 'กาแฟ' },
+  { id: '00000000-0000-0000-0000-000000002003', sku: 'BEV-001', name_th: 'ชาไทย', name_en: 'Thai Tea', price: 70, category: 'เครื่องดื่ม' },
+  { id: '00000000-0000-0000-0000-000000002004', sku: 'SNK-001', name_th: 'ครัวซองต์เนยสด', name_en: 'Butter Croissant', price: 75, category: 'อาหารว่าง' },
+];
+
+const money = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB', maximumFractionDigits: 2 });
+
+export function App() {
+  const customerDisplay = new URLSearchParams(window.location.search).get('display') === 'customer';
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [category, setCategory] = useState('ทั้งหมด');
+  const [serviceType, setServiceType] = useState<ServiceType>('dine_in');
+  const [notice, setNotice] = useState('พร้อมรับออร์เดอร์');
+  const [online, setOnline] = useState(navigator.onLine);
+
+  useEffect(() => {
+    const setConnection = () => setOnline(navigator.onLine);
+    window.addEventListener('online', setConnection);
+    window.addEventListener('offline', setConnection);
+    return () => {
+      window.removeEventListener('online', setConnection);
+      window.removeEventListener('offline', setConnection);
+    };
+  }, []);
+
+  const categories = ['ทั้งหมด', ...new Set(demoProducts.map((product) => product.category))];
+  const visibleProducts = category === 'ทั้งหมด' ? demoProducts : demoProducts.filter((product) => product.category === category);
+  const total = useMemo(() => cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0), [cart]);
+
+  function addProduct(product: Product) {
+    setCart((current) => {
+      const existing = current.find((item) => item.product.id === product.id);
+      if (existing) return current.map((item) => item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item);
+      return [...current, { clientItemId: crypto.randomUUID(), product, quantity: 1, modifierIds: [], notes: '' }];
+    });
+    setNotice(`${product.name_th} เพิ่มในออร์เดอร์แล้ว`);
+  }
+
+  function changeQuantity(itemId: string, delta: number) {
+    setCart((current) => current.flatMap((item) => item.clientItemId === itemId
+      ? (item.quantity + delta > 0 ? [{ ...item, quantity: item.quantity + delta }] : [])
+      : [item]));
+  }
+
+  async function checkout(method: 'cash' | 'qr') {
+    if (!cart.length) return;
+    const payload: CreateOrderPayload = {
+      client_order_id: crypto.randomUUID(),
+      branch_id: BRANCH_ID,
+      terminal_id: TERMINAL_ID,
+      service_type: serviceType,
+      items: cart.map((item) => ({ product_id: item.product.id, quantity: item.quantity, modifier_ids: item.modifierIds, notes: item.notes })),
+      payments: [{ client_payment_id: crypto.randomUUID(), method, amount: total, status: method === 'cash' ? 'confirmed' : 'pending' }],
+    };
+    const result = await createOrder(payload);
+    setCart([]);
+    setNotice(result.status === 'synced' ? 'บันทึกออร์เดอร์แล้ว' : 'บันทึกไว้ในเครื่อง รอซิงค์เมื่อออนไลน์');
+  }
+
+  async function sync() {
+    const count = await syncPendingOrders();
+    setNotice(count ? `ซิงค์ออร์เดอร์ ${count} รายการแล้ว` : 'ยังไม่มีออร์เดอร์ที่รอซิงค์');
+  }
+
+  if (customerDisplay) return <CustomerDisplay cart={cart} total={total} />;
+
+  return (
+    <main className="app-shell">
+      <aside className="sidebar">
+        <div className="brand-mark">SYNKOLAB</div>
+        <div className="brand-subtitle">SANIT Coffee & Bar</div>
+        <nav>
+          <button className="nav-item active">หน้าขาย</button>
+          <button className="nav-item">หมวดหมู่</button>
+          <button className="nav-item">โปรโมชั่น</button>
+        </nav>
+        <div className="sidebar-footer"><span className={online ? 'status-dot online' : 'status-dot'} />{online ? 'ออนไลน์' : 'ออฟไลน์'}</div>
+      </aside>
+
+      <section className="workspace">
+        <header className="topbar">
+          <div><span className="eyebrow">STAFF POS / TERMINAL T01</span><h1>รายการขาย</h1></div>
+          <div className="top-actions"><button className="quiet-button" onClick={sync}>ซิงค์ข้อมูล</button><span className="backend-badge">{isBackendConfigured ? 'Supabase พร้อมใช้' : 'โหมดเตรียมเชื่อมต่อ'}</span></div>
+        </header>
+        <div className="content-grid">
+          <section className="catalog-panel">
+            <div className="category-tabs">{categories.map((item) => <button key={item} className={category === item ? 'category-tab selected' : 'category-tab'} onClick={() => setCategory(item)}>{item}</button>)}</div>
+            <div className="product-grid">{visibleProducts.map((product) => <button className="product-card" key={product.id} onClick={() => addProduct(product)}><div className="product-image"><span>{product.sku}</span></div><div className="product-name">{product.name_th}</div><div className="product-name-en">{product.name_en}</div><div className="product-price">{money.format(product.price)}</div></button>)}</div>
+          </section>
+          <aside className="order-panel">
+            <div className="order-heading"><div><span className="eyebrow">CURRENT ORDER</span><h2>ออร์เดอร์ใหม่</h2></div><button className="clear-button" onClick={() => setCart([])}>ล้าง</button></div>
+            <div className="service-toggle"><button className={serviceType === 'dine_in' ? 'selected' : ''} onClick={() => setServiceType('dine_in')}>รับประทานที่ร้าน</button><button className={serviceType === 'takeaway' ? 'selected' : ''} onClick={() => setServiceType('takeaway')}>กลับบ้าน</button></div>
+            <div className="cart-list">{cart.length ? cart.map((item) => <div className="cart-row" key={item.clientItemId}><div className="cart-info"><strong>{item.product.name_th}</strong><span>{money.format(item.product.price)} ต่อรายการ</span></div><div className="quantity-control"><button onClick={() => changeQuantity(item.clientItemId, -1)} aria-label="ลดจำนวน">−</button><span>{item.quantity}</span><button onClick={() => changeQuantity(item.clientItemId, 1)} aria-label="เพิ่มจำนวน">+</button></div><strong>{money.format(item.product.price * item.quantity)}</strong></div>) : <div className="empty-state">ยังไม่มีสินค้าในออร์เดอร์</div>}</div>
+            <div className="order-summary"><div><span>ยอดรวม</span><strong>{money.format(total)}</strong></div><div><span>ส่วนลด</span><strong>{money.format(0)}</strong></div><div className="grand-total"><span>ยอดชำระ</span><strong>{money.format(total)}</strong></div></div>
+            <div className="payment-actions"><button className="pay-button cash" disabled={!cart.length} onClick={() => checkout('cash')}>รับเงินสด</button><button className="pay-button qr" disabled={!cart.length} onClick={() => checkout('qr')}>QR Payment</button></div>
+            <div className="notice">{notice}</div>
+          </aside>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function CustomerDisplay({ cart, total }: { cart: CartItem[]; total: number }) {
+  return <main className="customer-display"><div className="customer-header"><span className="brand-mark">SYNKOLAB</span><span>SANIT Coffee & Bar</span></div><div className="customer-content"><div className="customer-copy"><span className="eyebrow">YOUR ORDER</span><h1>รายการของคุณ</h1><p>กรุณาตรวจสอบรายการและยอดชำระ</p></div><div className="customer-order">{cart.length ? cart.map((item) => <div className="customer-row" key={item.clientItemId}><span>{item.quantity} × {item.product.name_th}</span><strong>{money.format(item.product.price * item.quantity)}</strong></div>) : <div className="empty-state">รอรับรายการจากพนักงาน</div>}<div className="customer-total"><span>ยอดรวม</span><strong>{money.format(total)}</strong></div><div className="qr-placeholder">QR Payment<br /><small>พร้อมเชื่อมต่อผู้ให้บริการชำระเงิน</small></div></div></div></main>;
+}
