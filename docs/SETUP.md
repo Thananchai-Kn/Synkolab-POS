@@ -47,6 +47,24 @@ The current alpha UI uses the seeded branch and terminal IDs and is intended for
 npm run dev
 ```
 
+If npm dependencies are unavailable locally, use the dependency-free MAMP preview:
+
+```bash
+npm run local
+```
+
+Or open the served path directly when MAMP is running:
+
+`http://localhost:8888/synkolab-pos-v1/local-preview/`
+
+The preview provides three separate local URLs:
+
+- `?view=staff` — Staff POS
+- `?view=customer` — Customer menu and customization
+- `?view=backoffice` — Back Office
+
+Each URL shows a local login screen before entering the view. There is no shared sidebar; open the required URL directly. After login, the customer and staff views share the same demo order through `BroadcastChannel` with `localStorage` fallback. This is local-only demo synchronization and does not write to Supabase.
+
 Customer Display preview:
 
 `http://localhost:5173/?display=customer`
