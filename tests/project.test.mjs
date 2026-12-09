@@ -29,3 +29,13 @@ test('repository contains no committed secret values', async () => {
   assert.match(envExample, /your-project\.supabase\.co/);
   assert.equal(/service_role|sb_secret|postgresql:\/\//i.test(envExample), false);
 });
+
+test('authenticated pilot wiring is present', async () => {
+  const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const catalog = await readFile(new URL('../src/lib/catalogRepository.ts', import.meta.url), 'utf8');
+  const serviceWorker = await readFile(new URL('../public/sw.js', import.meta.url), 'utf8');
+  assert.match(app, /signIn/);
+  assert.match(app, /loadCatalog/);
+  assert.match(catalog, /product_prices/);
+  assert.match(serviceWorker, /addEventListener\('fetch'/);
+});
