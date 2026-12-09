@@ -43,10 +43,13 @@ test('authenticated pilot wiring is present', async () => {
 test('dependency-free local preview exposes all three POS views', async () => {
   const preview = await readFile(new URL('../local-preview/index.html', import.meta.url), 'utf8');
   const server = await readFile(new URL('../local-preview/server.mjs', import.meta.url), 'utf8');
+  assert.match(preview, /staff/);
   assert.match(preview, /view==='customer'/);
   assert.match(preview, /view==='backoffice'/);
-  assert.match(preview, /หน้าพนักงาน/);
+  assert.match(preview, /เข้าสู่ระบบพนักงาน/);
   assert.match(preview, /จอลูกค้า/);
   assert.match(preview, /ระบบหลังบ้าน/);
+  assert.doesNotMatch(preview, /<aside class="rail">/);
+  assert.match(preview, /BroadcastChannel/);
   assert.match(server, /127\.0\.0\.1/);
 });
