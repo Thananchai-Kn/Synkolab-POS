@@ -96,6 +96,15 @@ test('local PostgreSQL stack matches the Supabase migration path', async () => {
   assert.match(apiPackage, /"pg"/);
 });
 
+test('local database start command has a safe SQLite fallback when Docker is stopped', async () => {
+  const starter = await readFile(new URL('../scripts/start-local-db.mjs', import.meta.url), 'utf8');
+  const packageJson = await readFile(new URL('../package.json', import.meta.url), 'utf8');
+  assert.match(starter, /local-db/);
+  assert.match(starter, /server\.mjs/);
+  assert.match(starter, /local:db:postgres/);
+  assert.match(packageJson, /"local:db": "node scripts\/start-local-db\.mjs"/);
+});
+
 test('repository contains no committed secret values', async () => {
   const envExample = await readFile(new URL('../.env.example', import.meta.url), 'utf8');
   assert.match(envExample, /your-project\.supabase\.co/);

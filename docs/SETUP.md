@@ -71,6 +71,8 @@ npm run local:db
 
 Docker starts PostgreSQL, applies the same POS migrations and seed data, and starts the local API at `http://127.0.0.1:5174/api`. In another terminal, run `npm run dev`; when Supabase variables are absent, the React app uses this PostgreSQL API.
 
+`npm run local:db` checks Docker automatically. If Colima/Docker is stopped, it starts the SQLite fallback at the same API port so local POS remains accessible. To require PostgreSQL and fail instead of falling back, use `npm run local:db:postgres` after starting Docker.
+
 Database viewer: `http://127.0.0.1:8081` (Adminer). Use `postgres` as System, `postgres` as Server, `postgres` as Username, `postgres_local_dev` as Password, and `synkolab_pos_local` as Database.
 
 The previous SQLite fallback remains available with `npm run local:sqlite`; it is for offline/demo use only.
