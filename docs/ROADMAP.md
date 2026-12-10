@@ -30,6 +30,8 @@
 - Seed data for ingredients, recipes, and a demo supplier.
 - Desktop Store Operations screens for dashboard, products, ingredients, purchases, inventory, expenses, and reports.
 - Static validation for shared schema, price/cost snapshots, branch access, and duplicate-safe source references.
+- Inventory workflow foundation: paid orders post recipe consumption and purchase receipts post stock receipts through idempotent database functions.
+- Ingredient creation form with purchase/base-unit conversion and reorder thresholds.
 
 ## Phase 3 — hardware and production
 

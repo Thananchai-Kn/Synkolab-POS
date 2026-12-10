@@ -40,6 +40,19 @@ test('Store Operations schema covers stock, purchasing, costing and finance in t
   assert.match(seed, /expense_categories/);
 });
 
+test('inventory workflows post paid sales and receipts idempotently', async () => {
+  const workflow = await readFile(new URL('../supabase/migrations/20261210000300_inventory_workflows.sql', import.meta.url), 'utf8');
+  const seed = await readFile(new URL('../supabase/seed/001_demo_data.sql', import.meta.url), 'utf8');
+  assert.match(workflow, /post_paid_order_inventory/);
+  assert.match(workflow, /receive_purchase_receipt/);
+  assert.match(workflow, /orders_post_paid_inventory/);
+  assert.match(workflow, /on conflict \(idempotency_key\) do nothing/);
+  assert.match(workflow, /cost_total_snapshot/);
+  assert.match(workflow, /inventory_movements/);
+  assert.match(seed, /recipe_versions/);
+  assert.match(seed, /00000000-0000-0000-0000-000000008001/);
+});
+
 test('repository contains no committed secret values', async () => {
   const envExample = await readFile(new URL('../.env.example', import.meta.url), 'utf8');
   assert.match(envExample, /your-project\.supabase\.co/);
@@ -65,6 +78,8 @@ test('Store Operations UI and repository are wired into the POS app', async () =
   for (const label of ['วัตถุดิบ', 'จัดซื้อ', 'สต็อก', 'รายรับรายจ่าย', 'รายงาน']) assert.match(operations, new RegExp(label));
   assert.match(repository, /loadOperationsSummary/);
   assert.match(repository, /createExpense/);
+  assert.match(repository, /createInventoryItem/);
+  assert.match(repository, /receivePurchaseReceipt/);
   assert.match(repository, /v_inventory_status/);
 });
 

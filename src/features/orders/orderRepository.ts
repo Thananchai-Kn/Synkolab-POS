@@ -46,9 +46,10 @@ export async function syncPendingOrders(): Promise<number> {
 }
 
 export function subscribeToBranch(branchId: string, onChange: () => void): (() => void) | null {
-  if (!supabase) return null;
-  const channel = supabase.channel(`branch-${branchId}`)
+  const client = supabase;
+  if (!client) return null;
+  const channel = client.channel(`branch-${branchId}`)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `branch_id=eq.${branchId}` }, onChange)
     .subscribe();
-  return () => { void supabase.removeChannel(channel); };
+  return () => { void client.removeChannel(channel); };
 }

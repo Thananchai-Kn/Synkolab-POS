@@ -95,3 +95,44 @@ export async function createExpense(input: {
   });
   if (error) throw error;
 }
+
+export async function createInventoryItem(input: {
+  organizationId: string;
+  branchId: string;
+  sku: string;
+  nameTh: string;
+  nameEn: string;
+  baseUnit: string;
+  purchaseUnit: string;
+  purchaseToBase: number;
+  reorderPoint: number;
+  reorderQuantity: number;
+}): Promise<void> {
+  if (!supabase) throw new Error('backend_not_configured');
+  const { data, error } = await supabase.from('inventory_items').insert({
+    organization_id: input.organizationId,
+    sku: input.sku,
+    name_th: input.nameTh,
+    name_en: input.nameEn,
+    unit: input.baseUnit,
+    base_unit: input.baseUnit,
+    purchase_unit: input.purchaseUnit,
+    purchase_to_base: input.purchaseToBase,
+    reorder_point: input.reorderPoint,
+    reorder_quantity: input.reorderQuantity,
+    active: true,
+  }).select('id').single();
+  if (error) throw error;
+  const { error: branchError } = await supabase.from('branch_inventory').insert({
+    branch_id: input.branchId,
+    inventory_item_id: data.id,
+    reorder_point: input.reorderPoint,
+  });
+  if (branchError) throw branchError;
+}
+
+export async function receivePurchaseReceipt(receiptId: string): Promise<void> {
+  if (!supabase) throw new Error('backend_not_configured');
+  const { error } = await supabase.rpc('receive_purchase_receipt', { p_receipt_id: receiptId });
+  if (error) throw error;
+}
