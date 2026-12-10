@@ -325,6 +325,7 @@ declare
   v_receipt_id uuid := gen_random_uuid();
   v_po record;
   v_item jsonb;
+  v_po_item record;
   v_quantity numeric;
   v_unit_cost numeric;
   v_subtotal numeric := 0;
@@ -337,6 +338,9 @@ begin
   end if;
   if auth.uid() is null or not public.has_branch_role(v_po.branch_id, 'manager') then
     raise exception 'branch_access_denied';
+  end if;
+  if v_po.status not in ('approved', 'partially_received') then
+    raise exception 'purchase_order_not_approved';
   end if;
   if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
     raise exception 'purchase_receipt_items_required';
@@ -354,6 +358,14 @@ begin
     if (v_item->>'inventory_item_id') is null or v_quantity is null or v_quantity <= 0 or v_unit_cost is null or v_unit_cost < 0 then
       raise exception 'invalid_purchase_receipt_item';
     end if;
+    select quantity_ordered, quantity_received into v_po_item
+    from public.purchase_order_items
+    where purchase_order_id = p_purchase_order_id
+      and inventory_item_id = (v_item->>'inventory_item_id')::uuid
+    for update;
+    if not found or v_quantity > (v_po_item.quantity_ordered - v_po_item.quantity_received) then
+      raise exception 'purchase_receipt_quantity_exceeds_order';
+    end if;
     insert into public.purchase_receipt_items (purchase_receipt_id, inventory_item_id, quantity_received, unit_cost, lot_number, expires_at)
     values (v_receipt_id, (v_item->>'inventory_item_id')::uuid, v_quantity, v_unit_cost, coalesce(v_item->>'lot_number', ''), nullif(v_item->>'expires_at', '')::date);
     v_subtotal := v_subtotal + (v_quantity * v_unit_cost);
@@ -370,3 +382,36 @@ $$;
 
 grant execute on function public.create_purchase_order(uuid, uuid, text, jsonb, timestamptz) to authenticated;
 grant execute on function public.create_purchase_receipt(uuid, text, text, jsonb) to authenticated;
+
+create or replace function public.approve_purchase_order(p_purchase_order_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_po record;
+begin
+  select id, organization_id, branch_id, status into v_po
+  from public.purchase_orders
+  where id = p_purchase_order_id
+  for update;
+  if not found then
+    raise exception 'purchase_order_not_found';
+  end if;
+  if auth.uid() is null or not public.has_branch_role(v_po.branch_id, 'manager') then
+    raise exception 'branch_access_denied';
+  end if;
+  if v_po.status <> 'submitted' then
+    raise exception 'purchase_order_not_submitted';
+  end if;
+
+  update public.purchase_orders
+  set status = 'approved', approved_by = auth.uid(), updated_at = now()
+  where id = p_purchase_order_id;
+  insert into public.audit_logs (organization_id, branch_id, actor_id, action, entity_type, entity_id, metadata)
+  values (v_po.organization_id, v_po.branch_id, auth.uid(), 'approve_purchase_order', 'purchase_order', p_purchase_order_id, '{}'::jsonb);
+end;
+$$;
+
+grant execute on function public.approve_purchase_order(uuid) to authenticated;

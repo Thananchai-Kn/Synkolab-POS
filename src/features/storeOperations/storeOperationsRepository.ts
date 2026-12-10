@@ -172,3 +172,9 @@ export async function createPurchaseReceipt(input: {
   if (error) throw error;
   return data as string;
 }
+
+export async function approvePurchaseOrder(purchaseOrderId: string): Promise<void> {
+  if (!supabase) throw new Error('backend_not_configured');
+  const { error } = await supabase.rpc('approve_purchase_order', { p_purchase_order_id: purchaseOrderId });
+  if (error) throw error;
+}

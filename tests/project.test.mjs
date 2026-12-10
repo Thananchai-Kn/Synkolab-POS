@@ -47,6 +47,8 @@ test('inventory workflows post paid sales and receipts idempotently', async () =
   assert.match(workflow, /receive_purchase_receipt/);
   assert.match(workflow, /create_purchase_order/);
   assert.match(workflow, /create_purchase_receipt/);
+  assert.match(workflow, /approve_purchase_order/);
+  assert.match(workflow, /purchase_receipt_quantity_exceeds_order/);
   assert.match(workflow, /orders_post_paid_inventory/);
   assert.match(workflow, /on conflict \(idempotency_key\) do nothing/);
   assert.match(workflow, /cost_total_snapshot/);
@@ -84,6 +86,7 @@ test('Store Operations UI and repository are wired into the POS app', async () =
   assert.match(repository, /receivePurchaseReceipt/);
   assert.match(repository, /createPurchaseOrder/);
   assert.match(repository, /createPurchaseReceipt/);
+  assert.match(repository, /approvePurchaseOrder/);
   assert.match(repository, /v_inventory_status/);
 });
 

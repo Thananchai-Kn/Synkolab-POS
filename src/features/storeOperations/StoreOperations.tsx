@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { signOut } from '../../lib/auth';
 import { isBackendConfigured } from '../../lib/supabase';
-import { createExpense, createInventoryItem, createPurchaseOrder, createPurchaseReceipt, loadExpenses, loadInventoryStatus, loadOperationsSummary, loadPurchaseOrders, receivePurchaseReceipt } from './storeOperationsRepository';
+import { approvePurchaseOrder, createExpense, createInventoryItem, createPurchaseOrder, createPurchaseReceipt, loadExpenses, loadInventoryStatus, loadOperationsSummary, loadPurchaseOrders, receivePurchaseReceipt } from './storeOperationsRepository';
 import type { ExpenseSummary, InventoryStatus, OperationsSummary, PurchaseOrderSummary, StoreOperationsTab } from '../../types/storeOperations';
 
 const BRANCH_ID = '00000000-0000-0000-0000-000000000101';
@@ -86,34 +86,45 @@ function IngredientPanel({ inventory, onCreated }: { inventory: InventoryStatus[
 }
 function ProductsPanel() { return <><SectionTitle title="สินค้าและราคา" subtitle="จัดการสินค้า หมวดหมู่ Modifier และราคาขายแยกสาขา" /><div className="operations-card"><div className="operations-card-head"><h2>Product Catalog</h2><button className="dark-button">เพิ่มสินค้า</button></div><p className="operations-empty-note">Product CRUD, image upload, modifier และ price history จะเชื่อมกับ Supabase ในขั้นถัดไป</p></div></>; }
 function PurchasePanel({ purchases, inventory, onCreated }: { purchases: PurchaseOrderSummary[]; inventory: InventoryStatus[]; onCreated: () => Promise<void> }) {
-  const [inventoryItemId, setInventoryItemId] = useState(inventory[0]?.inventory_item_id ?? '');
-  const [quantity, setQuantity] = useState('1');
-  const [unitCost, setUnitCost] = useState(String(inventory[0]?.average_cost ?? 0));
+  type DraftLine = { inventoryItemId: string; quantityOrdered: string; quantityReceived: string; unitCost: string };
+  const first = inventory[0];
+  const [lines, setLines] = useState<DraftLine[]>([{ inventoryItemId: first?.inventory_item_id ?? '', quantityOrdered: '1', quantityReceived: '1', unitCost: String(first?.average_cost ?? 0) }]);
   const [lastOrderId, setLastOrderId] = useState('');
+  const [approved, setApproved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const selectedItem = inventory.find((item) => item.inventory_item_id === inventoryItemId);
-  function selectItem(value: string) { setInventoryItemId(value); const item = inventory.find((entry) => entry.inventory_item_id === value); if (item) setUnitCost(String(item.average_cost)); }
+  function updateLine(index: number, patch: Partial<DraftLine>) { setLines((current) => current.map((line, lineIndex) => lineIndex === index ? { ...line, ...patch } : line)); }
+  function selectItem(index: number, value: string) { const item = inventory.find((entry) => entry.inventory_item_id === value); updateLine(index, { inventoryItemId: value, unitCost: String(item?.average_cost ?? 0) }); }
+  function addLine() { const item = inventory.find((entry) => !lines.some((line) => line.inventoryItemId === entry.inventory_item_id)) ?? first; if (item) setLines((current) => [...current, { inventoryItemId: item.inventory_item_id, quantityOrdered: '1', quantityReceived: '1', unitCost: String(item.average_cost) }]); }
+  function removeLine(index: number) { if (lines.length > 1) setLines((current) => current.filter((_, lineIndex) => lineIndex !== index)); }
   async function createOrder(event: FormEvent) {
     event.preventDefault();
-    if (!inventoryItemId || Number(quantity) <= 0 || Number(unitCost) < 0) return;
+    if (!lines.length || lines.some((line) => !line.inventoryItemId || Number(line.quantityOrdered) <= 0 || Number(line.unitCost) < 0)) return;
     setBusy(true); setMessage('');
     try {
-      const orderId = await createPurchaseOrder({ branchId: BRANCH_ID, supplierId: SUPPLIER_ID, orderNumber: `PO-${Date.now()}`, items: [{ inventoryItemId, quantityOrdered: Number(quantity), unitCost: Number(unitCost) }] });
-      setLastOrderId(orderId); setMessage('สร้างใบสั่งซื้อแล้ว สามารถรับสินค้าเข้าสต็อกได้'); await onCreated();
+      const orderId = await createPurchaseOrder({ branchId: BRANCH_ID, supplierId: SUPPLIER_ID, orderNumber: `PO-${Date.now()}`, items: lines.map((line) => ({ inventoryItemId: line.inventoryItemId, quantityOrdered: Number(line.quantityOrdered), unitCost: Number(line.unitCost) })) });
+      setLastOrderId(orderId); setApproved(false); setMessage('สร้างใบสั่งซื้อแล้ว กรุณาอนุมัติก่อนรับสินค้า'); await onCreated();
     } catch { setMessage('ยังสร้างใบสั่งซื้อไม่ได้: ต้องเข้าสู่ระบบและตั้งค่า Supabase'); }
     finally { setBusy(false); }
   }
-  async function receiveOrder() {
-    if (!lastOrderId || !inventoryItemId) return;
+  async function approveOrder() {
+    if (!lastOrderId) return;
     setBusy(true); setMessage('');
-    try {
-      const receiptId = await createPurchaseReceipt({ purchaseOrderId: lastOrderId, receiptNumber: `GR-${Date.now()}`, items: [{ inventoryItemId, quantityReceived: Number(quantity), unitCost: Number(unitCost) }] });
-      await receivePurchaseReceipt(receiptId); setLastOrderId(''); setMessage('รับสินค้าเข้าสต็อกแล้ว'); await onCreated();
-    } catch { setMessage('รับสินค้าไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ผู้จัดการและข้อมูลใบสั่งซื้อ'); }
+    try { await approvePurchaseOrder(lastOrderId); setApproved(true); setMessage('อนุมัติใบสั่งซื้อแล้ว สามารถรับสินค้าเต็มจำนวนหรือบางส่วนได้'); await onCreated(); }
+    catch { setMessage('อนุมัติไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ Manager'); }
     finally { setBusy(false); }
   }
-  return <><SectionTitle title="การจัดซื้อ" subtitle="สร้างใบสั่งซื้อ รับสินค้าเป็นงวด และเพิ่มสต็อกด้วยต้นทุนจริง" /><div className="operations-two-column"><form className="operations-card operations-form" onSubmit={createOrder}><h2>สร้างใบสั่งซื้อ</h2><label>วัตถุดิบ<select value={inventoryItemId} onChange={(event) => selectItem(event.target.value)}>{inventory.map((item) => <option key={item.inventory_item_id} value={item.inventory_item_id}>{item.sku} · {item.name_th}</option>)}</select></label><div className="operations-form-grid"><label>จำนวนซื้อ<input type="number" min="0.001" step="0.001" value={quantity} onChange={(event) => setQuantity(event.target.value)} /></label><label>ราคาซื้อต่อหน่วย<input type="number" min="0" step="0.0001" value={unitCost} onChange={(event) => setUnitCost(event.target.value)} /></label></div><div className="operations-form-note">คาดการณ์ยอดรวม {money.format(Number(quantity || 0) * Number(unitCost || 0))} · หน่วย {selectedItem?.base_unit ?? '-'}</div><button className="dark-button" disabled={busy}>{busy ? 'กำลังบันทึก' : 'สร้างใบสั่งซื้อ'}</button>{lastOrderId && <button type="button" className="secondary-button" onClick={() => void receiveOrder()} disabled={busy}>รับสินค้าตามใบสั่งซื้อนี้</button>}{message && <div className="form-message">{message}</div>}</form><div className="operations-card"><div className="operations-card-head"><h2>Purchase Orders</h2><span className="status-tag">Supplier: SANIT</span></div><table className="operations-table"><thead><tr><th>เลขที่</th><th>Supplier</th><th>วันที่</th><th>ยอดรวม</th><th>สถานะ</th></tr></thead><tbody>{purchases.map((item) => <tr key={item.id}><td>{item.order_number}</td><td>{item.supplier_name}</td><td>{new Date(item.ordered_at).toLocaleDateString('th-TH')}</td><td>{money.format(item.grand_total)}</td><td><span className="status-tag">{item.status}</span></td></tr>)}</tbody></table></div></div></>;
+  async function receiveOrder() {
+    if (!lastOrderId || !approved || lines.some((line) => Number(line.quantityReceived) <= 0 || Number(line.quantityReceived) > Number(line.quantityOrdered))) return;
+    setBusy(true); setMessage('');
+    try {
+      const receiptId = await createPurchaseReceipt({ purchaseOrderId: lastOrderId, receiptNumber: `GR-${Date.now()}`, items: lines.map((line) => ({ inventoryItemId: line.inventoryItemId, quantityReceived: Number(line.quantityReceived), unitCost: Number(line.unitCost) })) });
+      await receivePurchaseReceipt(receiptId); setLastOrderId(''); setApproved(false); setMessage('รับสินค้าเข้าสต็อกแล้ว'); await onCreated();
+    } catch { setMessage('รับสินค้าไม่สำเร็จ: จำนวนรับต้องไม่เกินจำนวนสั่งซื้อคงเหลือ'); }
+    finally { setBusy(false); }
+  }
+  const draftTotal = lines.reduce((sum, line) => sum + Number(line.quantityOrdered || 0) * Number(line.unitCost || 0), 0);
+  return <><SectionTitle title="การจัดซื้อ" subtitle="สร้างใบสั่งซื้อหลายรายการ อนุมัติ และรับสินค้าเต็มจำนวนหรือบางส่วน" /><div className="operations-two-column"><form className="operations-card operations-form" onSubmit={createOrder}><div className="operations-card-head"><h2>สร้างใบสั่งซื้อ</h2><button type="button" className="secondary-button" onClick={addLine}>เพิ่มวัตถุดิบ</button></div>{lines.map((line, index) => <div className="purchase-line" key={`${index}-${line.inventoryItemId}`}><label>วัตถุดิบ<select value={line.inventoryItemId} onChange={(event) => selectItem(index, event.target.value)}>{inventory.map((item) => <option key={item.inventory_item_id} value={item.inventory_item_id}>{item.sku} · {item.name_th}</option>)}</select></label><div className="operations-form-grid"><label>จำนวนสั่ง<input type="number" min="0.001" step="0.001" value={line.quantityOrdered} onChange={(event) => updateLine(index, { quantityOrdered: event.target.value })} /></label><label>จำนวนรับงวดนี้<input type="number" min="0" step="0.001" value={line.quantityReceived} onChange={(event) => updateLine(index, { quantityReceived: event.target.value })} /></label></div><label>ราคาซื้อต่อหน่วย<input type="number" min="0" step="0.0001" value={line.unitCost} onChange={(event) => updateLine(index, { unitCost: event.target.value })} /></label>{lines.length > 1 && <button type="button" className="line-remove" onClick={() => removeLine(index)}>ลบรายการนี้</button>}</div>)}<div className="operations-form-note">ยอดสั่งซื้อประมาณ {money.format(draftTotal)} · รับงวดนี้ได้ไม่เกินจำนวนสั่งซื้อ</div><button className="dark-button" disabled={busy}>{busy ? 'กำลังบันทึก' : 'สร้างใบสั่งซื้อ'}</button>{lastOrderId && !approved && <button type="button" className="secondary-button" onClick={() => void approveOrder()} disabled={busy}>อนุมัติใบสั่งซื้อนี้</button>}{lastOrderId && approved && <button type="button" className="secondary-button" onClick={() => void receiveOrder()} disabled={busy}>รับสินค้าเข้าสต็อกตามจำนวนงวดนี้</button>}{message && <div className="form-message">{message}</div>}</form><div className="operations-card"><div className="operations-card-head"><h2>Purchase Orders</h2><span className="status-tag">Supplier: SANIT</span></div><table className="operations-table"><thead><tr><th>เลขที่</th><th>Supplier</th><th>วันที่</th><th>ยอดรวม</th><th>สถานะ</th></tr></thead><tbody>{purchases.map((item) => <tr key={item.id}><td>{item.order_number}</td><td>{item.supplier_name}</td><td>{new Date(item.ordered_at).toLocaleDateString('th-TH')}</td><td>{money.format(item.grand_total)}</td><td><span className="status-tag">{item.status}</span></td></tr>)}</tbody></table></div></div></>;
 }
 function ExpensePanel({ expenses, onCreated }: { expenses: ExpenseSummary[]; onCreated: () => Promise<void> }) { const [description, setDescription] = useState(''); const [amount, setAmount] = useState(''); const [busy, setBusy] = useState(false); async function submit(event: FormEvent) { event.preventDefault(); if (!description || Number(amount) <= 0) return; setBusy(true); try { await createExpense({ organizationId: ORGANIZATION_ID, branchId: BRANCH_ID, categoryId: EXPENSE_CATEGORY_ID, expenseNumber: `EXP-${Date.now()}`, expenseDate: new Date().toISOString().slice(0, 10), description, amount: Number(amount), paymentMethod: 'cash' }); setDescription(''); setAmount(''); await onCreated(); } catch { /* local preview keeps the form usable without a backend */ } finally { setBusy(false); } } return <><SectionTitle title="รายรับรายจ่าย" subtitle="บันทึกรายจ่าย ตรวจสอบสถานะ และเตรียมกระทบยอดกับเงินสด" /><div className="operations-two-column"><form className="operations-card operations-form" onSubmit={submit}><h2>บันทึกรายจ่าย</h2><label>รายละเอียด<input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="เช่น ค่าน้ำแข็ง" /></label><label>จำนวนเงิน<input type="number" min="0" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" /></label><button className="dark-button" disabled={busy}>{busy ? 'กำลังบันทึก' : 'บันทึกรายการ'}</button></form><div className="operations-card"><h2>รายการล่าสุด</h2><table className="operations-table compact"><thead><tr><th>รายการ</th><th>วันที่</th><th>จำนวนเงิน</th></tr></thead><tbody>{expenses.map((item) => <tr key={item.id}><td>{item.description}<small>{item.expense_number}</small></td><td>{item.expense_date}</td><td>{money.format(item.amount)}</td></tr>)}</tbody></table></div></div></>; }
 function ReportsPanel({ summary }: { summary: OperationsSummary }) { return <><SectionTitle title="รายงาน" subtitle="รายงานยอดขาย ต้นทุน ค่าใช้จ่าย และกำไรของสาขา" /><div className="operations-card"><h2>Profit & Loss Summary</h2><div className="report-lines"><div><span>รายรับจากการขาย</span><strong>{money.format(summary.grossSales)}</strong></div><div><span>ต้นทุนสินค้า</span><strong>{money.format(summary.costOfGoods)}</strong></div><div><span>ค่าใช้จ่าย</span><strong>{money.format(summary.expenses)}</strong></div><div className="report-total"><span>กำไรสุทธิประมาณการ</span><strong>{money.format(summary.grossProfit)}</strong></div></div><button className="dark-button">Export CSV</button></div></>; }

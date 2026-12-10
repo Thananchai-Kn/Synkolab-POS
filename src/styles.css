@@ -84,6 +84,8 @@ h1 { font-size: 26px; } h2 { font-size: 21px; }
 .secondary-button:disabled { opacity: .55; cursor: not-allowed; }
 .operations-form select { border: 1px solid #d8e0e7; border-radius: 7px; padding: 10px; font: inherit; background: #fff; }
 .operations-form-note { color: #75808d; font-size: 12px; line-height: 1.5; }
+.purchase-line { border: 1px solid #edf1f4; border-radius: 8px; padding: 12px; display: grid; gap: 10px; }
+.line-remove { border: 0; background: transparent; color: #a45d3d; text-align: left; padding: 0; font-size: 12px; }
 .operations-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .operations-table th, .operations-table td { text-align: left; border-bottom: 1px solid #edf1f4; padding: 12px 8px; vertical-align: top; }
 .operations-table th { color: #75808d; font-weight: 500; }
