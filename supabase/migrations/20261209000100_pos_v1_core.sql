@@ -329,10 +329,13 @@ declare
   v_item jsonb;
   v_modifier jsonb;
   v_product record;
+  v_group record;
   v_modifier_record record;
   v_item_id uuid;
   v_quantity numeric;
   v_modifier_total numeric;
+  v_selected_count integer;
+  v_distinct_count integer;
   v_subtotal numeric := 0;
   v_payment jsonb;
   v_total_paid numeric := 0;
@@ -394,6 +397,22 @@ begin
     end if;
 
     v_modifier_total := 0;
+    for v_group in
+      select mg.id, mg.min_select, mg.max_select
+      from public.product_modifier_groups pmg
+      join public.modifier_groups mg on mg.id = pmg.modifier_group_id and mg.active
+      where pmg.product_id = v_product.id
+    loop
+      select count(*)::integer, count(distinct (selected #>> '{}')::uuid)::integer
+        into v_selected_count, v_distinct_count
+      from jsonb_array_elements(coalesce(v_item->'modifier_ids', '[]'::jsonb)) selected
+      join public.modifiers m on m.id = (selected #>> '{}')::uuid
+        and m.modifier_group_id = v_group.id and m.active;
+      if v_selected_count < v_group.min_select or v_selected_count > v_group.max_select or v_selected_count <> v_distinct_count then
+        raise exception 'invalid_modifier_selection';
+      end if;
+    end loop;
+
     for v_modifier in select value from jsonb_array_elements(coalesce(v_item->'modifier_ids', '[]'::jsonb)) loop
       select m.id, m.name_th, m.price_delta into v_modifier_record
       from public.modifiers m
@@ -423,8 +442,13 @@ begin
   end loop;
 
   for v_payment in select value from jsonb_array_elements(coalesce(p_payments, '[]'::jsonb)) loop
-    if (v_payment->>'amount')::numeric <= 0 then
+    if coalesce(v_payment->>'method', '') not in ('cash', 'qr')
+      or coalesce(v_payment->>'status', 'pending') not in ('pending', 'confirmed', 'failed', 'voided')
+      or (v_payment->>'amount')::numeric <= 0 then
       raise exception 'invalid_payment_amount';
+    end if;
+    if v_payment->>'method' = 'qr' and coalesce(v_payment->>'status', 'pending') = 'confirmed' then
+      raise exception 'qr_requires_provider_confirmation';
     end if;
     insert into public.payments (order_id, client_payment_id, method, amount, provider_reference, status, created_by)
     values (v_order_id, coalesce((v_payment->>'client_payment_id')::uuid, gen_random_uuid()), (v_payment->>'method'), (v_payment->>'amount')::numeric, coalesce(v_payment->>'provider_reference', ''), coalesce(v_payment->>'status', 'pending'), auth.uid());
