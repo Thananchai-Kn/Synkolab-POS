@@ -1,6 +1,6 @@
 import { supabase } from '../../lib/supabase';
 import { localApiRequest } from '../../lib/localApi';
-import type { CashMovement, CashSession, ExpenseSummary, InventoryStatus, OperationsSummary, ProductSummary, PurchaseOrderSummary, SupplierSummary } from '../../types/storeOperations';
+import type { CashMovement, CashSession, CategorySummary, ExpenseCategorySummary, ExpenseSummary, InventoryStatus, OperationsSummary, ProductSummary, PurchaseOrderSummary, SupplierSummary } from '../../types/storeOperations';
 
 const emptySummary: OperationsSummary = {
   grossSales: 0,
@@ -79,6 +79,13 @@ export async function loadExpenses(branchId: string): Promise<ExpenseSummary[]> 
   return (data ?? []).map((row) => ({ ...row, amount: Number(row.amount) })) as ExpenseSummary[];
 }
 
+export async function loadExpenseCategories(organizationId: string): Promise<ExpenseCategorySummary[]> {
+  if (!supabase) return localApiRequest<ExpenseCategorySummary[]>('/expense-categories');
+  const { data, error } = await supabase.from('expense_categories').select('id, name_th, name_en').eq('organization_id', organizationId).eq('active', true).order('name_th');
+  if (error) throw error;
+  return (data ?? []) as ExpenseCategorySummary[];
+}
+
 export async function loadSuppliers(): Promise<SupplierSummary[]> {
   if (!supabase) return localApiRequest<SupplierSummary[]>('/suppliers');
   const { data, error } = await supabase.from('suppliers').select('id, code, name, contact_name, phone, email, active').order('name');
@@ -91,6 +98,13 @@ export async function loadProducts(): Promise<ProductSummary[]> {
   const { data, error } = await supabase.from('products').select('id, sku, name_th, name_en, category_id, active').order('sku');
   if (error) throw error;
   return (data ?? []) as ProductSummary[];
+}
+
+export async function loadCategories(organizationId: string): Promise<CategorySummary[]> {
+  if (!supabase) return localApiRequest<CategorySummary[]>(`/categories?organization_id=${organizationId}`);
+  const { data, error } = await supabase.from('categories').select('id, name_th, name_en').eq('organization_id', organizationId).eq('active', true).order('sort_order');
+  if (error) throw error;
+  return (data ?? []) as CategorySummary[];
 }
 
 export async function loadOperationsSummary(branchId: string): Promise<OperationsSummary> {
@@ -240,7 +254,7 @@ export async function createSupplier(input: { organizationId: string; code: stri
   return data as string;
 }
 
-export async function createProduct(input: { organizationId: string; branchId: string; categoryId: string; sku: string; nameTh: string; nameEn?: string; price: number }): Promise<string> {
+export async function createProduct(input: { organizationId: string; branchId: string; categoryId: string | null; sku: string; nameTh: string; nameEn?: string; price: number }): Promise<string> {
   if (!supabase) { const result = await localApiRequest<{ id: string }>('/products', { method: 'POST', body: JSON.stringify(input) }); return result.id; }
   const { data, error } = await supabase.rpc('create_product_with_price', { p_organization_id: input.organizationId, p_branch_id: input.branchId, p_category_id: input.categoryId, p_sku: input.sku, p_name_th: input.nameTh, p_name_en: input.nameEn ?? '', p_price: input.price });
   if (error) throw error;

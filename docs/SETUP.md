@@ -32,14 +32,14 @@ cp .env.example .env.local
 
 Set only the project URL and public anon key in `.env.local`. Never put a service-role key in Vite environment variables.
 
-## 4. Bootstrap the first staff user
+## 4. Bootstrap the first shop
 
-1. Create the user through Supabase Auth.
-2. Insert one row into `profiles` for the Auth user UUID.
-3. Insert one `branch_members` row with `owner` or `manager` for the seeded branch.
-4. Sign in from the POS. When `.env.local` is configured, the client shows the Supabase Auth screen instead of demo mode.
+1. Create the first user through Supabase Auth.
+2. Sign in from the POS with `.env.local` configured.
+3. The first authenticated user sees `FIRST STORE SETUP`; enter the organization, branch, and staff terminal details.
+4. The POS creates the organization, first branch, staff terminal, paired Customer Display terminal, starter menu categories, expense categories, Owner profile, branch membership, and audit entry in one transaction.
 
-The current alpha UI uses the seeded branch and terminal IDs and is intended for local development only. The catalog is loaded from `products`, `categories`, and `product_prices` after login; if the catalog query fails, the client keeps a read-only demo catalog visible and reports the fallback.
+Subsequent users must be created through Supabase Auth and assigned to a branch through a controlled administration workflow. Do not copy the SANIT seed IDs into a customer deployment. When the backend is configured, the app does not silently replace a failed catalog query with demo products.
 
 ## 5. Run
 
@@ -79,11 +79,11 @@ The previous SQLite fallback remains available with `npm run local:sqlite`; it i
 
 The local PostgreSQL stack requires Docker Desktop. The frontend still requires Node.js 22.5 or newer.
 
-Each URL shows a login screen when Supabase is configured. There is no shared sidebar; open the required URL directly. Without Supabase, the customer and staff views share the local demo order through `BroadcastChannel` with `localStorage` fallback. With Supabase Auth, the active draft is also stored per branch/terminal and synchronized through Realtime so separate devices can receive the same order.
+Each URL shows a login screen when Supabase is configured. There is no shared sidebar; open the required URL directly. Without Supabase, the customer and staff views share the local demo order through `BroadcastChannel` with `localStorage` fallback. With Supabase Auth, the active draft is stored per organization/branch/terminal and synchronized through Realtime so separate devices can receive the same order. A production pairing-code flow for a customer tablet is still a release gate.
 
 Customer Display preview:
 
-`http://localhost:5173/?display=customer`
+`http://localhost:5173/?view=customer` (legacy alias: `?display=customer`)
 
 ## 6. Verification
 

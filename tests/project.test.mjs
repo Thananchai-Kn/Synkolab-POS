@@ -81,6 +81,38 @@ test('QR payment callback has a server-side idempotent commit boundary', async (
   assert.match(init, /20261210000900_qr_payment_webhook_core\.sql/);
 });
 
+test('tenant onboarding and branch-scoped discovery are wired for new shops', async () => {
+  const tenantMigration = await readFile(new URL('../supabase/migrations/20261210001000_tenant_onboarding_and_branch_rls.sql', import.meta.url), 'utf8');
+  const context = await readFile(new URL('../src/lib/tenantContext.ts', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(tenantMigration, /bootstrap_organization/);
+  assert.match(tenantMigration, /organization_already_bootstrapped/);
+  assert.match(tenantMigration, /branches_access/);
+  assert.match(tenantMigration, /expense_categories/);
+  assert.match(context, /loadTenantContext/);
+  assert.match(context, /branch_members/);
+  assert.match(app, /FIRST STORE SETUP/);
+  assert.match(app, /isBackendConfigured \? \[\] : demoProducts/);
+  assert.match(app, /params\.get\('view'\) === 'customer'/);
+  assert.match(app, /ไม่มีสินค้าในสาขานี้/);
+  assert.doesNotMatch(app, /โหลดเมนูจาก Supabase ไม่สำเร็จ ใช้เมนูสำรองชั่วคราว/);
+});
+
+test('tenant and ledger writes are hardened against direct table mutation', async () => {
+  const hardening = await readFile(new URL('../supabase/migrations/20261210001100_rls_write_hardening.sql', import.meta.url), 'utf8');
+  const integrity = await readFile(new URL('../supabase/migrations/20261210001200_tenant_catalog_integrity.sql', import.meta.url), 'utf8');
+  const init = await readFile(new URL('../local-postgres/init/01_apply_migrations.sql', import.meta.url), 'utf8');
+  assert.match(hardening, /organization_id_immutable/);
+  assert.match(hardening, /drop policy if exists orders_manager_update/);
+  assert.match(hardening, /drop policy if exists payments_manager_update/);
+  assert.match(init, /20261210001100_rls_write_hardening\.sql/);
+  assert.match(integrity, /products_validate_tenant_links/);
+  assert.match(integrity, /product_prices_validate_tenant_links/);
+  assert.match(integrity, /purchase_orders_validate_tenant_links/);
+  assert.match(integrity, /Customer Display 01/);
+  assert.match(init, /20261210001200_tenant_catalog_integrity\.sql/);
+});
+
 test('inventory workflows post paid sales and receipts idempotently', async () => {
   const workflow = await readFile(new URL('../supabase/migrations/20261210000300_inventory_workflows.sql', import.meta.url), 'utf8');
   const seed = await readFile(new URL('../supabase/seed/001_demo_data.sql', import.meta.url), 'utf8');

@@ -8,9 +8,8 @@ import type { Session } from '@supabase/supabase-js';
 import { StoreOperations } from './features/storeOperations/StoreOperations';
 import { useSharedOrder } from './features/orders/sharedOrder';
 import { clearActiveOrder, loadActiveOrder, saveActiveOrder, subscribeToActiveOrder } from './features/orders/remoteOrder';
-
-const BRANCH_ID = '00000000-0000-0000-0000-000000000101';
-const TERMINAL_ID = '00000000-0000-0000-0000-000000000201';
+import { bootstrapOrganization, loadTenantContext, LOCAL_TENANT_CONTEXT } from './lib/tenantContext';
+import type { TenantContext } from './types/tenant';
 
 const demoProducts: Product[] = [
   { id: '00000000-0000-0000-0000-000000002001', sku: 'COF-001', name_th: 'อเมริกาโน่', name_en: 'Americano', price: 65, category: 'กาแฟ' },
@@ -42,10 +41,14 @@ function normalizedModifiersLabel(product: Product, modifierIds: string[]) {
 }
 
 export function App() {
-  const customerDisplay = new URLSearchParams(window.location.search).get('display') === 'customer';
-  const storeOperations = new URLSearchParams(window.location.search).get('view') === 'operations';
+  const params = new URLSearchParams(window.location.search);
+  const customerDisplay = params.get('display') === 'customer' || params.get('view') === 'customer';
+  const storeOperations = params.get('view') === 'operations' || params.get('view') === 'store-operations';
   const [session, setSession] = useState<Session | null | undefined>(isBackendConfigured ? undefined : null);
-  const [products, setProducts] = useState<Product[]>(demoProducts);
+  const [tenant, setTenant] = useState<TenantContext | null>(isBackendConfigured ? null : LOCAL_TENANT_CONTEXT);
+  const [tenantLoading, setTenantLoading] = useState(isBackendConfigured);
+  const [tenantError, setTenantError] = useState('');
+  const [products, setProducts] = useState<Product[]>(isBackendConfigured ? [] : demoProducts);
   const { order, updateCart, setServiceType, clearOrder, replaceOrder } = useSharedOrder();
   const { cart, serviceType } = order;
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
@@ -64,37 +67,46 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if ((!isBackendConfigured && !import.meta.env.DEV) || (isBackendConfigured && !session)) return;
-    void loadCatalog(BRANCH_ID).then((items) => {
-      if (items.length) setProducts(items);
-    }).catch(() => setNotice(isBackendConfigured ? 'โหลดเมนูจาก Supabase ไม่สำเร็จ ใช้เมนูสำรองชั่วคราว' : 'ยังไม่พบ Local DB ใช้เมนูสำรองชั่วคราว'));
+    if (!isBackendConfigured || !session) { setTenantLoading(Boolean(isBackendConfigured && session === undefined)); return; }
+    let mounted = true;
+    setTenantLoading(true); setTenantError('');
+    void loadTenantContext().then((value) => { if (mounted) setTenant(value); }).catch(() => { if (mounted) { setTenant(null); setTenantError('ยังไม่ได้ตั้งค่าองค์กรหรือสาขาสำหรับบัญชีนี้'); } }).finally(() => { if (mounted) setTenantLoading(false); });
+    return () => { mounted = false; };
   }, [session]);
 
   useEffect(() => {
-    if (!isBackendConfigured || !session) { setRemoteOrderReady(true); return; }
+    if ((!isBackendConfigured && !import.meta.env.DEV) || (isBackendConfigured && (!session || !tenant))) return;
+    void loadCatalog(tenant?.branchId ?? LOCAL_TENANT_CONTEXT.branchId).then((items) => {
+      if (items.length) setProducts(items);
+      else if (isBackendConfigured) setNotice('ยังไม่มีสินค้าในสาขานี้ กรุณาเพิ่มเมนูใน Store Operations');
+    }).catch(() => setNotice(isBackendConfigured ? 'โหลดเมนูจาก Supabase ไม่สำเร็จ กรุณาตรวจสอบสิทธิ์และการเชื่อมต่อ' : 'ยังไม่พบ Local DB ใช้เมนูสำรองชั่วคราว'));
+  }, [session, tenant]);
+
+  useEffect(() => {
+    if (!isBackendConfigured || !session || !tenant) { setRemoteOrderReady(true); return; }
     let mounted = true;
     setRemoteOrderReady(false);
-    void loadActiveOrder(BRANCH_ID, TERMINAL_ID).then((remote) => {
+    void loadActiveOrder(tenant.branchId, tenant.terminalId).then((remote) => {
       if (!mounted) return;
       if (remote) { remoteSnapshotRef.current = JSON.stringify(remote); replaceOrder(remote); }
       setRemoteOrderReady(true);
     }).catch(() => { if (mounted) setRemoteOrderReady(true); });
-    const unsubscribe = subscribeToActiveOrder(BRANCH_ID, TERMINAL_ID, (remote) => {
+    const unsubscribe = subscribeToActiveOrder(tenant.branchId, tenant.terminalId, (remote) => {
       if (!mounted) return;
       const next = remote ?? { cart: [], serviceType: 'dine_in' as const };
       remoteSnapshotRef.current = JSON.stringify(next);
       replaceOrder(next);
     });
     return () => { mounted = false; unsubscribe?.(); };
-  }, [session, replaceOrder]);
+  }, [session, tenant, replaceOrder]);
 
   useEffect(() => {
-    if (!isBackendConfigured || !session || !remoteOrderReady) return;
+    if (!isBackendConfigured || !session || !tenant || !remoteOrderReady) return;
     const serialized = JSON.stringify(order);
     if (remoteSnapshotRef.current === serialized) { remoteSnapshotRef.current = null; return; }
-    const timer = window.setTimeout(() => { void saveActiveOrder(BRANCH_ID, TERMINAL_ID, order).catch(() => undefined); }, 180);
+    const timer = window.setTimeout(() => { void saveActiveOrder(tenant.branchId, tenant.terminalId, order).catch(() => undefined); }, 180);
     return () => window.clearTimeout(timer);
-  }, [order, remoteOrderReady, session]);
+  }, [order, remoteOrderReady, session, tenant]);
 
   useEffect(() => {
     const setConnection = () => setOnline(navigator.onLine);
@@ -142,15 +154,15 @@ export function App() {
     if (!cart.length) return;
     const payload: CreateOrderPayload = {
       client_order_id: crypto.randomUUID(),
-      branch_id: BRANCH_ID,
-      terminal_id: TERMINAL_ID,
+      branch_id: tenant?.branchId ?? LOCAL_TENANT_CONTEXT.branchId,
+      terminal_id: tenant?.terminalId ?? LOCAL_TENANT_CONTEXT.terminalId,
       service_type: serviceType,
       items: cart.map((item) => ({ product_id: item.product.id, quantity: item.quantity, modifier_ids: item.modifierIds, notes: item.notes })),
       payments: [{ client_payment_id: crypto.randomUUID(), method, amount: total, status: method === 'cash' ? 'confirmed' : 'pending' }],
     };
     const result = await createOrder(payload);
     clearOrder();
-    if (isBackendConfigured && session) void clearActiveOrder(BRANCH_ID, TERMINAL_ID).catch(() => undefined);
+    if (isBackendConfigured && session && tenant) void clearActiveOrder(tenant.branchId, tenant.terminalId).catch(() => undefined);
     setNotice(result.status === 'synced' ? 'บันทึกออร์เดอร์แล้ว' : 'บันทึกไว้ในเครื่อง รอซิงค์เมื่อออนไลน์');
   }
 
@@ -161,8 +173,11 @@ export function App() {
 
   if (isBackendConfigured && session === undefined) return <div className="loading-screen">กำลังตรวจสอบการเข้าสู่ระบบ</div>;
   if (isBackendConfigured && !session) return <LoginScreen />;
+  if (isBackendConfigured && tenantLoading) return <div className="loading-screen">กำลังโหลดข้อมูลองค์กรและสาขา</div>;
+  if (isBackendConfigured && !tenant) return <OnboardingScreen error={tenantError} onComplete={() => { setTenantError(''); setTenantLoading(true); void loadTenantContext().then(setTenant).catch(() => setTenantError('ตั้งค่าองค์กรไม่สำเร็จ กรุณาลองใหม่')).finally(() => setTenantLoading(false)); }} />;
 
-  if (storeOperations) return <StoreOperations />;
+  if (storeOperations && tenant && !['owner', 'admin', 'manager', 'accountant'].includes(tenant.role)) return <AccessDeniedScreen role={tenant.role} />;
+  if (storeOperations) return <StoreOperations context={tenant ?? LOCAL_TENANT_CONTEXT} />;
   if (customerDisplay) return <><CustomerDisplay products={products} categories={categories} category={category} setCategory={setCategory} cart={cart} total={total} serviceType={serviceType} setServiceType={setServiceType} addProduct={beginAddProduct} changeQuantity={changeQuantity} />{modifierProduct && <ModifierPicker product={modifierProduct} onCancel={() => setModifierProduct(null)} onConfirm={(modifierIds) => { addProduct(modifierProduct, modifierIds); setModifierProduct(null); }} />}</>;
 
   return (
@@ -201,6 +216,22 @@ export function App() {
       {modifierProduct && <ModifierPicker product={modifierProduct} onCancel={() => setModifierProduct(null)} onConfirm={(modifierIds) => { addProduct(modifierProduct, modifierIds); setModifierProduct(null); }} />}
     </main>
   );
+}
+
+function OnboardingScreen({ error, onComplete }: { error: string; onComplete: () => void }) {
+  const [form, setForm] = useState({ organizationName: '', organizationSlug: '', branchCode: 'MAIN', branchName: 'สาขาหลัก', terminalCode: 'T01', terminalName: 'Staff POS 01' });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(error);
+  useEffect(() => { setMessage(error); }, [error]);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setMessage('');
+    try { await bootstrapOrganization(form); onComplete(); } catch { setMessage('สร้างข้อมูลองค์กรไม่สำเร็จ กรุณาตรวจสอบ slug หรือสิทธิ์บัญชี'); } finally { setBusy(false); }
+  }
+  return <main className="auth-screen"><form className="auth-card" onSubmit={submit}><div className="brand-mark">SYNKOLAB</div><div className="brand-subtitle">SANIT Coffee & Bar</div><span className="eyebrow">FIRST STORE SETUP</span><h1>ตั้งค่าร้านแรก</h1><label>ชื่อองค์กร<input required value={form.organizationName} onChange={(event) => setForm({ ...form, organizationName: event.target.value })} placeholder="ชื่อร้านของคุณ" /></label><label>รหัสองค์กร<input required pattern="[a-z0-9-]+" value={form.organizationSlug} onChange={(event) => setForm({ ...form, organizationSlug: event.target.value.toLowerCase() })} placeholder="my-coffee-shop" /></label><label>ชื่อสาขา<input required value={form.branchName} onChange={(event) => setForm({ ...form, branchName: event.target.value })} /></label>{message && <p className="auth-error">{message}</p>}<button className="pay-button cash" disabled={busy}>{busy ? 'กำลังสร้างข้อมูล' : 'เริ่มใช้งานร้าน'}</button><p className="auth-help">บัญชีนี้จะเป็น Owner และสามารถเพิ่มสาขา พนักงาน และ Terminal ได้ภายหลัง</p></form></main>;
+}
+
+function AccessDeniedScreen({ role }: { role: string }) {
+  return <main className="loading-screen"><div><div className="brand-mark">SYNKOLAB</div><h1>ไม่มีสิทธิ์เข้าระบบจัดการร้าน</h1><p>บัญชีบทบาท {role} ใช้งานหน้าขายได้ แต่ต้องใช้ Manager หรือ Owner เพื่อเข้าระบบจัดการร้าน</p><button className="quiet-button" onClick={() => void signOut()}>ออกจากระบบ</button></div></main>;
 }
 
 function LoginScreen() {

@@ -72,10 +72,17 @@ erDiagram
 4. RLS is enabled for every application table. Branch access is determined from `branch_members`, not from hidden UI controls.
 5. Realtime is enabled for order, payment, terminal, inventory, purchase, and expense tables. Customer Display and Store Operations subscribe to the same organization/branch after authentication is added.
 
+## Multi-shop readiness
+
+- Every user is attached to one organization profile and one or more active branch memberships.
+- The first authenticated user can bootstrap a new organization without seed data; each new shop receives a staff terminal and paired Customer Display terminal.
+- Branch discovery is membership-scoped. Product/category, price, supplier, purchase, inventory, expense, cash, order, and audit access is protected by organization/branch RLS and tenant-integrity triggers.
+- Local PostgreSQL and Supabase apply the same ordered migration set. SANIT seed data is development-only and is not used as a production fallback.
+
 ## Current limitations
 
 - The migration and UI are an alpha foundation, not production certification.
-- The Store Operations UI is being implemented in phases; this migration adds its shared data foundation without changing the production entrypoint.
+- Store Operations is implemented as a POS module, but the remaining employee/branch administration screens are still required for a self-service commercial release.
 - Product cards currently use neutral placeholders until image storage and real catalog content are approved.
 - QR payment is represented as a pending payment method; provider verification/webhook is not connected.
 - Thermal ESC/POS, cash drawer, LAN discovery, and Android print bridge are future adapters.

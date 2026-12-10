@@ -56,6 +56,18 @@ export interface ExpenseSummary {
   payment_method: string;
 }
 
+export interface ExpenseCategorySummary {
+  id: string;
+  name_th: string;
+  name_en: string;
+}
+
+export interface CategorySummary {
+  id: string;
+  name_th: string;
+  name_en: string;
+}
+
 export interface OperationsSummary {
   grossSales: number;
   costOfGoods: number;

@@ -9,6 +9,9 @@ project or store hardware.
 - React, TypeScript, Vite, IndexedDB queue, PWA shell, and local PostgreSQL path
   compile and pass automated project checks.
 - Orders use terminal/client idempotency and keep price and modifier snapshots.
+- New shops can bootstrap their own organization, branch, staff terminal, customer-display terminal, starter categories, Owner profile, and audit entry after Auth login.
+- Tenant-integrity triggers reject cross-organization category, product-price, supplier, purchase-order, and branch-member links, including writes reached through security-definer RPCs.
+- Supabase mode starts with an empty catalog state and never masks a tenant/backend failure with SANIT demo products.
 - Paid orders and purchase receipts use idempotent inventory movement keys.
 - Cash sessions have one-open-session-per-terminal protection, movement ledger,
   duplicate-safe POS cash movement trigger, and close reconciliation.
@@ -16,8 +19,9 @@ project or store hardware.
 
 ## Required before production pilot
 
-1. Apply all migrations to a disposable Supabase project and run authenticated
-   cross-branch RLS tests with Owner, Manager, Cashier, and Viewer users.
+1. Apply all migrations, including `20261210001200_tenant_catalog_integrity.sql`,
+   to a disposable Supabase project and run authenticated cross-branch RLS tests
+   with Owner, Manager, Cashier, Accountant, Staff, and Viewer users.
 2. Verify Supabase Realtime on two devices for orders, payment status, and the
    customer display pairing flow. The authenticated active-order draft path is
    implemented; a dedicated pairing-code flow and disposable-project evidence
