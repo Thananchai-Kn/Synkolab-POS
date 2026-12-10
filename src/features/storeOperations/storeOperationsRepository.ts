@@ -136,3 +136,39 @@ export async function receivePurchaseReceipt(receiptId: string): Promise<void> {
   const { error } = await supabase.rpc('receive_purchase_receipt', { p_receipt_id: receiptId });
   if (error) throw error;
 }
+
+export async function createPurchaseOrder(input: {
+  branchId: string;
+  supplierId: string;
+  orderNumber: string;
+  expectedAt?: string;
+  items: Array<{ inventoryItemId: string; quantityOrdered: number; unitCost: number }>;
+}): Promise<string> {
+  if (!supabase) throw new Error('backend_not_configured');
+  const { data, error } = await supabase.rpc('create_purchase_order', {
+    p_branch_id: input.branchId,
+    p_supplier_id: input.supplierId,
+    p_order_number: input.orderNumber,
+    p_expected_at: input.expectedAt ?? null,
+    p_items: input.items.map((item) => ({ inventory_item_id: item.inventoryItemId, quantity_ordered: item.quantityOrdered, unit_cost: item.unitCost })),
+  });
+  if (error) throw error;
+  return data as string;
+}
+
+export async function createPurchaseReceipt(input: {
+  purchaseOrderId: string;
+  receiptNumber: string;
+  invoiceNumber?: string;
+  items: Array<{ inventoryItemId: string; quantityReceived: number; unitCost: number; lotNumber?: string; expiresAt?: string }>;
+}): Promise<string> {
+  if (!supabase) throw new Error('backend_not_configured');
+  const { data, error } = await supabase.rpc('create_purchase_receipt', {
+    p_purchase_order_id: input.purchaseOrderId,
+    p_receipt_number: input.receiptNumber,
+    p_invoice_number: input.invoiceNumber ?? '',
+    p_items: input.items.map((item) => ({ inventory_item_id: item.inventoryItemId, quantity_received: item.quantityReceived, unit_cost: item.unitCost, lot_number: item.lotNumber ?? '', expires_at: item.expiresAt ?? '' })),
+  });
+  if (error) throw error;
+  return data as string;
+}

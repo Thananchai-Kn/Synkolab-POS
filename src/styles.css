@@ -80,6 +80,10 @@ h1 { font-size: 26px; } h2 { font-size: 21px; }
 .alert.warning { border-color: #ead8ca; background: #fff8f2; color: #8f5437; }
 .dark-button { border: 0; border-radius: 7px; background: #20242b; color: #fff; padding: 10px 14px; }
 .dark-button:disabled { opacity: .55; cursor: not-allowed; }
+.secondary-button { border: 1px solid #d8e0e7; border-radius: 7px; background: #fff; color: #596571; padding: 10px 14px; }
+.secondary-button:disabled { opacity: .55; cursor: not-allowed; }
+.operations-form select { border: 1px solid #d8e0e7; border-radius: 7px; padding: 10px; font: inherit; background: #fff; }
+.operations-form-note { color: #75808d; font-size: 12px; line-height: 1.5; }
 .operations-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .operations-table th, .operations-table td { text-align: left; border-bottom: 1px solid #edf1f4; padding: 12px 8px; vertical-align: top; }
 .operations-table th { color: #75808d; font-weight: 500; }

@@ -244,3 +244,129 @@ $$;
 
 grant execute on function public.post_paid_order_inventory(uuid) to authenticated;
 grant execute on function public.receive_purchase_receipt(uuid) to authenticated;
+
+create or replace function public.create_purchase_order(
+  p_branch_id uuid,
+  p_supplier_id uuid,
+  p_order_number text,
+  p_items jsonb,
+  p_expected_at timestamptz default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_order_id uuid := gen_random_uuid();
+  v_organization_id uuid;
+  v_item jsonb;
+  v_quantity numeric;
+  v_unit_cost numeric;
+  v_subtotal numeric := 0;
+begin
+  if auth.uid() is null or not public.has_branch_role(p_branch_id, 'manager') then
+    raise exception 'branch_access_denied';
+  end if;
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'purchase_order_items_required';
+  end if;
+
+  select organization_id into v_organization_id
+  from public.branches
+  where id = p_branch_id and active;
+  if v_organization_id is null then
+    raise exception 'branch_not_found';
+  end if;
+
+  insert into public.purchase_orders (
+    id, organization_id, branch_id, supplier_id, order_number,
+    status, expected_at, created_by
+  )
+  values (v_order_id, v_organization_id, p_branch_id, p_supplier_id, p_order_number, 'submitted', p_expected_at, auth.uid());
+
+  for v_item in select value from jsonb_array_elements(p_items) loop
+    v_quantity := (v_item->>'quantity_ordered')::numeric;
+    v_unit_cost := (v_item->>'unit_cost')::numeric;
+    if (v_item->>'inventory_item_id') is null or v_quantity is null or v_quantity <= 0 or v_unit_cost is null or v_unit_cost < 0 then
+      raise exception 'invalid_purchase_order_item';
+    end if;
+    if not exists (select 1 from public.inventory_items where id = (v_item->>'inventory_item_id')::uuid and organization_id = v_organization_id and active) then
+      raise exception 'inventory_item_not_available';
+    end if;
+
+    insert into public.purchase_order_items (purchase_order_id, inventory_item_id, quantity_ordered, unit_cost)
+    values (v_order_id, (v_item->>'inventory_item_id')::uuid, v_quantity, v_unit_cost);
+    v_subtotal := v_subtotal + (v_quantity * v_unit_cost);
+  end loop;
+
+  update public.purchase_orders
+  set subtotal = round(v_subtotal, 2), grand_total = round(v_subtotal, 2), updated_at = now()
+  where id = v_order_id;
+
+  insert into public.audit_logs (organization_id, branch_id, actor_id, action, entity_type, entity_id, metadata)
+  values (v_organization_id, p_branch_id, auth.uid(), 'create_purchase_order', 'purchase_order', v_order_id, jsonb_build_object('order_number', p_order_number));
+  return v_order_id;
+end;
+$$;
+
+create or replace function public.create_purchase_receipt(
+  p_purchase_order_id uuid,
+  p_receipt_number text,
+  p_invoice_number text,
+  p_items jsonb
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_receipt_id uuid := gen_random_uuid();
+  v_po record;
+  v_item jsonb;
+  v_quantity numeric;
+  v_unit_cost numeric;
+  v_subtotal numeric := 0;
+begin
+  select id, organization_id, branch_id, supplier_id into v_po
+  from public.purchase_orders
+  where id = p_purchase_order_id;
+  if not found then
+    raise exception 'purchase_order_not_found';
+  end if;
+  if auth.uid() is null or not public.has_branch_role(v_po.branch_id, 'manager') then
+    raise exception 'branch_access_denied';
+  end if;
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'purchase_receipt_items_required';
+  end if;
+
+  insert into public.purchase_receipts (
+    id, purchase_order_id, organization_id, branch_id, supplier_id,
+    receipt_number, invoice_number, created_by
+  )
+  values (v_receipt_id, p_purchase_order_id, v_po.organization_id, v_po.branch_id, v_po.supplier_id, p_receipt_number, coalesce(p_invoice_number, ''), auth.uid());
+
+  for v_item in select value from jsonb_array_elements(p_items) loop
+    v_quantity := (v_item->>'quantity_received')::numeric;
+    v_unit_cost := (v_item->>'unit_cost')::numeric;
+    if (v_item->>'inventory_item_id') is null or v_quantity is null or v_quantity <= 0 or v_unit_cost is null or v_unit_cost < 0 then
+      raise exception 'invalid_purchase_receipt_item';
+    end if;
+    insert into public.purchase_receipt_items (purchase_receipt_id, inventory_item_id, quantity_received, unit_cost, lot_number, expires_at)
+    values (v_receipt_id, (v_item->>'inventory_item_id')::uuid, v_quantity, v_unit_cost, coalesce(v_item->>'lot_number', ''), nullif(v_item->>'expires_at', '')::date);
+    v_subtotal := v_subtotal + (v_quantity * v_unit_cost);
+  end loop;
+
+  update public.purchase_receipts
+  set subtotal = round(v_subtotal, 2), grand_total = round(v_subtotal, 2)
+  where id = v_receipt_id;
+  insert into public.audit_logs (organization_id, branch_id, actor_id, action, entity_type, entity_id, metadata)
+  values (v_po.organization_id, v_po.branch_id, auth.uid(), 'create_purchase_receipt', 'purchase_receipt', v_receipt_id, jsonb_build_object('receipt_number', p_receipt_number));
+  return v_receipt_id;
+end;
+$$;
+
+grant execute on function public.create_purchase_order(uuid, uuid, text, jsonb, timestamptz) to authenticated;
+grant execute on function public.create_purchase_receipt(uuid, text, text, jsonb) to authenticated;

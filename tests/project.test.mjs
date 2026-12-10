@@ -45,6 +45,8 @@ test('inventory workflows post paid sales and receipts idempotently', async () =
   const seed = await readFile(new URL('../supabase/seed/001_demo_data.sql', import.meta.url), 'utf8');
   assert.match(workflow, /post_paid_order_inventory/);
   assert.match(workflow, /receive_purchase_receipt/);
+  assert.match(workflow, /create_purchase_order/);
+  assert.match(workflow, /create_purchase_receipt/);
   assert.match(workflow, /orders_post_paid_inventory/);
   assert.match(workflow, /on conflict \(idempotency_key\) do nothing/);
   assert.match(workflow, /cost_total_snapshot/);
@@ -80,6 +82,8 @@ test('Store Operations UI and repository are wired into the POS app', async () =
   assert.match(repository, /createExpense/);
   assert.match(repository, /createInventoryItem/);
   assert.match(repository, /receivePurchaseReceipt/);
+  assert.match(repository, /createPurchaseOrder/);
+  assert.match(repository, /createPurchaseReceipt/);
   assert.match(repository, /v_inventory_status/);
 });
 
