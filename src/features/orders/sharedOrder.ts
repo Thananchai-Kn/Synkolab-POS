@@ -78,6 +78,7 @@ export function useSharedOrder() {
   }, [updateOrder]);
 
   const clearOrder = useCallback(() => updateOrder({ ...emptyOrder }), [updateOrder]);
+  const replaceOrder = useCallback((next: SharedOrder) => setOrder(next), []);
 
-  return { order, updateCart, setServiceType, clearOrder };
+  return { order, updateCart, setServiceType, clearOrder, replaceOrder };
 }

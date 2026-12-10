@@ -19,8 +19,9 @@ project or store hardware.
 1. Apply all migrations to a disposable Supabase project and run authenticated
    cross-branch RLS tests with Owner, Manager, Cashier, and Viewer users.
 2. Verify Supabase Realtime on two devices for orders, payment status, and the
-   customer display pairing flow. The browser fallback currently synchronizes
-   same-profile tabs only.
+   customer display pairing flow. The authenticated active-order draft path is
+   implemented; a dedicated pairing-code flow and disposable-project evidence
+   are still required.
 3. Implement and verify a real QR payment provider callback with signature
    validation and replay protection. A pending QR order must not become paid
    from a client-side button.

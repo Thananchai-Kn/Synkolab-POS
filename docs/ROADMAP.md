@@ -33,6 +33,7 @@
 - Inventory workflow foundation: paid orders post recipe consumption and purchase receipts post stock receipts through idempotent database functions.
 - Ingredient creation form with purchase/base-unit conversion and reorder thresholds.
 - Customer Display menu flow: customer can select products, change quantity, choose dine-in/takeaway, and share the active order with Staff POS in the same browser profile.
+- Authenticated active-order draft table and Supabase Realtime subscription for Staff POS and Customer Display on separate devices; local fallback remains same-browser.
 - Modifier quick selection: product options load from the shared catalog, enforce min/max selection, and snapshot option names and price deltas into local PostgreSQL orders.
 - Local runtime label now distinguishes the PostgreSQL primary path from the SQLite fallback.
 - Cash session core: opening float, branch/terminal-scoped movements, duplicate-open guard, close reconciliation, and cash-sale ledger trigger.

@@ -18,6 +18,10 @@ test('migration is POS-independent from backoffice', () => {
   assert.match(migration, /create table if not exists public\.orders/);
   assert.match(migration, /unique \(terminal_id, client_order_id\)/);
   assert.match(migration, /unit_price_snapshot/);
+  assert.match(migration, /invalid_modifier_selection/);
+  assert.match(migration, /v_distinct_count/);
+  assert.match(migration, /not in \('cash', 'qr'\)/);
+  assert.match(migration, /qr_requires_provider_confirmation/);
 });
 
 test('migration includes tenant isolation and realtime setup', () => {
@@ -55,6 +59,26 @@ test('cash session reconciliation is transactional and duplicate-safe', async ()
   assert.match(cashHardening, /on conflict \(cash_session_id, reference_id\)/);
   assert.match(init, /20261210000600_cash_sale_trigger_hardening\.sql/);
   assert.match(init, /001_demo_data\.sql/);
+});
+
+test('role model covers owner, admin, manager, staff, accountant and legacy roles', async () => {
+  const roles = await readFile(new URL('../supabase/migrations/20261210000700_roles_and_access_model.sql', import.meta.url), 'utf8');
+  const init = await readFile(new URL('../local-postgres/init/01_apply_migrations.sql', import.meta.url), 'utf8');
+  for (const role of ['owner', 'admin', 'manager', 'staff', 'accountant', 'cashier', 'kitchen', 'viewer']) assert.match(roles, new RegExp(`'${role}'`));
+  assert.match(roles, /create or replace function public\.has_branch_role/);
+  assert.match(roles, /create or replace function public\.has_organization_role/);
+  assert.match(init, /20261210000700_roles_and_access_model\.sql/);
+});
+
+test('QR payment callback has a server-side idempotent commit boundary', async () => {
+  const qr = await readFile(new URL('../supabase/migrations/20261210000900_qr_payment_webhook_core.sql', import.meta.url), 'utf8');
+  const init = await readFile(new URL('../local-postgres/init/01_apply_migrations.sql', import.meta.url), 'utf8');
+  assert.match(qr, /payment_webhook_events/);
+  assert.match(qr, /payments_provider_reference_unique/);
+  assert.match(qr, /on conflict \(provider, provider_event_id\) do nothing/);
+  assert.match(qr, /grant execute on function public\.confirm_qr_payment.*service_role/s);
+  assert.match(qr, /set status = 'paid'/);
+  assert.match(init, /20261210000900_qr_payment_webhook_core\.sql/);
 });
 
 test('inventory workflows post paid sales and receipts idempotently', async () => {
@@ -180,9 +204,16 @@ test('customer display shares the live order with staff tabs', async () => {
   assert.match(app, /ดูเมนูทั้งหมด/);
   assert.match(app, /กดที่เมนูเพื่อเพิ่มลงในรายการ/);
   assert.match(app, /useSharedOrder/);
+  assert.match(app, /syncPendingOrders\(\)/);
   assert.match(sharedOrder, /BroadcastChannel/);
   assert.match(sharedOrder, /localStorage/);
   assert.match(sharedOrder, /synkolab-pos-shared-order-v1/);
+  const remoteOrder = await readFile(new URL('../src/features/orders/remoteOrder.ts', import.meta.url), 'utf8');
+  const remoteMigration = await readFile(new URL('../supabase/migrations/20261210000800_active_display_orders.sql', import.meta.url), 'utf8');
+  assert.match(remoteOrder, /postgres_changes/);
+  assert.match(remoteOrder, /save_active_order/);
+  assert.match(remoteMigration, /active_order_drafts/);
+  assert.match(remoteMigration, /supabase_realtime/);
 });
 
 test('modifier catalog and price snapshots are wired through local PostgreSQL', async () => {
@@ -195,6 +226,7 @@ test('modifier catalog and price snapshots are wired through local PostgreSQL', 
   assert.match(api, /\/api\/modifiers/);
   assert.match(api, /order_item_modifiers/);
   assert.match(api, /modifier_total_snapshot/);
+  assert.match(api, /qr_requires_provider_confirmation/);
   assert.match(app, /ModifierPicker/);
   assert.match(api, /modifier_not_available/);
 });

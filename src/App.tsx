@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createOrder, syncPendingOrders } from './features/orders/orderRepository';
 import type { CartItem, CreateOrderPayload, ModifierGroup, Product, ServiceType } from './types/pos';
 import { isBackendConfigured } from './lib/supabase';
@@ -7,6 +7,7 @@ import { loadCatalog } from './lib/catalogRepository';
 import type { Session } from '@supabase/supabase-js';
 import { StoreOperations } from './features/storeOperations/StoreOperations';
 import { useSharedOrder } from './features/orders/sharedOrder';
+import { clearActiveOrder, loadActiveOrder, saveActiveOrder, subscribeToActiveOrder } from './features/orders/remoteOrder';
 
 const BRANCH_ID = '00000000-0000-0000-0000-000000000101';
 const TERMINAL_ID = '00000000-0000-0000-0000-000000000201';
@@ -45,12 +46,14 @@ export function App() {
   const storeOperations = new URLSearchParams(window.location.search).get('view') === 'operations';
   const [session, setSession] = useState<Session | null | undefined>(isBackendConfigured ? undefined : null);
   const [products, setProducts] = useState<Product[]>(demoProducts);
-  const { order, updateCart, setServiceType, clearOrder } = useSharedOrder();
+  const { order, updateCart, setServiceType, clearOrder, replaceOrder } = useSharedOrder();
   const { cart, serviceType } = order;
   const [modifierProduct, setModifierProduct] = useState<Product | null>(null);
   const [category, setCategory] = useState('ทั้งหมด');
   const [notice, setNotice] = useState('พร้อมรับออร์เดอร์');
   const [online, setOnline] = useState(navigator.onLine);
+  const [remoteOrderReady, setRemoteOrderReady] = useState(!isBackendConfigured);
+  const remoteSnapshotRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isBackendConfigured) return;
@@ -68,6 +71,32 @@ export function App() {
   }, [session]);
 
   useEffect(() => {
+    if (!isBackendConfigured || !session) { setRemoteOrderReady(true); return; }
+    let mounted = true;
+    setRemoteOrderReady(false);
+    void loadActiveOrder(BRANCH_ID, TERMINAL_ID).then((remote) => {
+      if (!mounted) return;
+      if (remote) { remoteSnapshotRef.current = JSON.stringify(remote); replaceOrder(remote); }
+      setRemoteOrderReady(true);
+    }).catch(() => { if (mounted) setRemoteOrderReady(true); });
+    const unsubscribe = subscribeToActiveOrder(BRANCH_ID, TERMINAL_ID, (remote) => {
+      if (!mounted) return;
+      const next = remote ?? { cart: [], serviceType: 'dine_in' as const };
+      remoteSnapshotRef.current = JSON.stringify(next);
+      replaceOrder(next);
+    });
+    return () => { mounted = false; unsubscribe?.(); };
+  }, [session, replaceOrder]);
+
+  useEffect(() => {
+    if (!isBackendConfigured || !session || !remoteOrderReady) return;
+    const serialized = JSON.stringify(order);
+    if (remoteSnapshotRef.current === serialized) { remoteSnapshotRef.current = null; return; }
+    const timer = window.setTimeout(() => { void saveActiveOrder(BRANCH_ID, TERMINAL_ID, order).catch(() => undefined); }, 180);
+    return () => window.clearTimeout(timer);
+  }, [order, remoteOrderReady, session]);
+
+  useEffect(() => {
     const setConnection = () => setOnline(navigator.onLine);
     window.addEventListener('online', setConnection);
     window.addEventListener('offline', setConnection);
@@ -76,6 +105,13 @@ export function App() {
       window.removeEventListener('offline', setConnection);
     };
   }, []);
+
+  useEffect(() => {
+    if (!online || (isBackendConfigured && !session)) return;
+    void syncPendingOrders().then((count) => {
+      if (count) setNotice(`ซิงค์ออร์เดอร์ ${count} รายการแล้ว`);
+    }).catch(() => setNotice('ซิงค์ออร์เดอร์ไม่สำเร็จ จะลองใหม่เมื่อเชื่อมต่อได้'));
+  }, [online, session]);
 
   const categories = ['ทั้งหมด', ...new Set(products.map((product) => product.category))];
   const visibleProducts = category === 'ทั้งหมด' ? products : products.filter((product) => product.category === category);
@@ -114,6 +150,7 @@ export function App() {
     };
     const result = await createOrder(payload);
     clearOrder();
+    if (isBackendConfigured && session) void clearActiveOrder(BRANCH_ID, TERMINAL_ID).catch(() => undefined);
     setNotice(result.status === 'synced' ? 'บันทึกออร์เดอร์แล้ว' : 'บันทึกไว้ในเครื่อง รอซิงค์เมื่อออนไลน์');
   }
 
