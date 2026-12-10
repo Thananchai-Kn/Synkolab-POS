@@ -39,10 +39,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!isBackendConfigured || !session) return;
+    if ((!isBackendConfigured && !import.meta.env.DEV) || (isBackendConfigured && !session)) return;
     void loadCatalog(BRANCH_ID).then((items) => {
       if (items.length) setProducts(items);
-    }).catch(() => setNotice('โหลดเมนูจาก Supabase ไม่สำเร็จ ใช้เมนูสำรองชั่วคราว'));
+    }).catch(() => setNotice(isBackendConfigured ? 'โหลดเมนูจาก Supabase ไม่สำเร็จ ใช้เมนูสำรองชั่วคราว' : 'ยังไม่พบ Local DB ใช้เมนูสำรองชั่วคราว'));
   }, [session]);
 
   useEffect(() => {
@@ -116,7 +116,7 @@ export function App() {
       <section className="workspace">
         <header className="topbar">
           <div><span className="eyebrow">STAFF POS / TERMINAL T01</span><h1>รายการขาย</h1></div>
-          <div className="top-actions"><button className="quiet-button" onClick={sync}>ซิงค์ข้อมูล</button>{session && <button className="quiet-button" onClick={() => void signOut()}>ออกจากระบบ</button>}<span className="backend-badge">{isBackendConfigured ? 'Supabase พร้อมใช้' : 'โหมดเตรียมเชื่อมต่อ'}</span></div>
+          <div className="top-actions"><button className="quiet-button" onClick={sync}>ซิงค์ข้อมูล</button>{session && <button className="quiet-button" onClick={() => void signOut()}>ออกจากระบบ</button>}<span className="backend-badge">{isBackendConfigured ? 'Supabase พร้อมใช้' : 'Local SQLite'}</span></div>
         </header>
         <div className="content-grid">
           <section className="catalog-panel">

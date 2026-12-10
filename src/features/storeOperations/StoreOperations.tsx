@@ -33,17 +33,16 @@ export function StoreOperations() {
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([]);
   const [products, setProducts] = useState<ProductSummary[]>([]);
   const [loading, setLoading] = useState(false);
-  const [notice, setNotice] = useState(isBackendConfigured ? 'กำลังเชื่อมต่อข้อมูล Store Operations' : 'Local preview · ใช้ข้อมูลตัวอย่าง');
+  const [notice, setNotice] = useState(isBackendConfigured ? 'กำลังเชื่อมต่อข้อมูล Store Operations' : 'Local database · กำลังเชื่อมต่อ SQLite');
 
   async function refresh() {
-    if (!isBackendConfigured) return;
     setLoading(true);
     try {
       const [nextSummary, nextInventory, nextPurchases, nextExpenses, nextSuppliers, nextProducts] = await Promise.all([
         loadOperationsSummary(BRANCH_ID), loadInventoryStatus(BRANCH_ID), loadPurchaseOrders(BRANCH_ID), loadExpenses(BRANCH_ID), loadSuppliers(), loadProducts(),
       ]);
       setSummary(nextSummary); setInventory(nextInventory); setPurchases(nextPurchases); setExpenses(nextExpenses); setSuppliers(nextSuppliers); setProducts(nextProducts); setNotice('ข้อมูลล่าสุดจากฐานข้อมูล POS');
-    } catch { setNotice('โหลดข้อมูลไม่สำเร็จ แสดงข้อมูลตัวอย่างแทน'); }
+    } catch { setNotice(isBackendConfigured ? 'โหลดข้อมูลไม่สำเร็จ แสดงข้อมูลตัวอย่างแทน' : 'ยังไม่พบ Local DB · ใช้ข้อมูลตัวอย่างชั่วคราว'); }
     finally { setLoading(false); }
   }
 
@@ -52,7 +51,7 @@ export function StoreOperations() {
   async function handleSignOut() { await signOut(); }
 
   return <main className="operations-shell">
-    <header className="operations-topbar"><div><span className="brand-mark">SYNKOLAB</span><span className="brand-subtitle">SANIT Coffee & Bar</span><span className="eyebrow">STORE OPERATIONS / MAIN BRANCH</span><h1>ระบบจัดการร้าน</h1></div><div className="top-actions"><span className="backend-badge">{isBackendConfigured ? 'Supabase' : 'Local preview'}</span><button className="quiet-button" onClick={() => void refresh()} disabled={loading}>{loading ? 'กำลังโหลด' : 'รีเฟรช'}</button><button className="quiet-button" onClick={() => void handleSignOut()}>ออกจากระบบ</button></div></header>
+    <header className="operations-topbar"><div><span className="brand-mark">SYNKOLAB</span><span className="brand-subtitle">SANIT Coffee & Bar</span><span className="eyebrow">STORE OPERATIONS / MAIN BRANCH</span><h1>ระบบจัดการร้าน</h1></div><div className="top-actions"><span className="backend-badge">{isBackendConfigured ? 'Supabase' : 'Local SQLite'}</span><button className="quiet-button" onClick={() => void refresh()} disabled={loading}>{loading ? 'กำลังโหลด' : 'รีเฟรช'}</button><button className="quiet-button" onClick={() => void handleSignOut()}>ออกจากระบบ</button></div></header>
     <div className="operations-layout"><nav className="operations-nav"><div className="operations-nav-title">STORE OPERATIONS</div>{tabs.map(([key, label]) => <button key={key} className={tab === key ? 'selected' : ''} onClick={() => setTab(key)}>{label}</button>)}<div className="operations-nav-note">{notice}</div></nav><section className="operations-content"><OperationsContent tab={tab} summary={summary} inventory={inventory} purchases={purchases} expenses={expenses} suppliers={suppliers} products={products} onCreated={refresh} /></section></div>
   </main>;
 }

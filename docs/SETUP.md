@@ -63,6 +63,16 @@ The preview provides three separate local URLs:
 - `?view=customer` — Customer menu and customization
 - `?view=operations` — Store Operations (legacy alias: `?view=backoffice`)
 
+For the React app without Supabase, start the local SQLite database API first:
+
+```bash
+npm run local:db
+```
+
+It creates `local-db/data/synkolab-pos.local.sqlite` automatically and seeds SANIT demo data. The file is ignored by Git. In another terminal, run `npm run dev`; when Supabase variables are absent, the React app uses the local API at `http://127.0.0.1:5174/api` and falls back to demo data if the database server is stopped.
+
+The local database uses Node's built-in `node:sqlite`, so Node.js 22.5 or newer is required for `npm run local:db`.
+
 Each URL shows a local login screen before entering the view. There is no shared sidebar; open the required URL directly. After login, the customer and staff views share the same demo order through `BroadcastChannel` with `localStorage` fallback. This is local-only demo synchronization and does not write to Supabase.
 
 Customer Display preview:

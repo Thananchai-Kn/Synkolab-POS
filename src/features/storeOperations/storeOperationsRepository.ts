@@ -1,4 +1,5 @@
 import { supabase } from '../../lib/supabase';
+import { localApiRequest } from '../../lib/localApi';
 import type { ExpenseSummary, InventoryStatus, OperationsSummary, ProductSummary, PurchaseOrderSummary, SupplierSummary } from '../../types/storeOperations';
 
 const emptySummary: OperationsSummary = {
@@ -11,14 +12,14 @@ const emptySummary: OperationsSummary = {
 };
 
 export async function loadInventoryStatus(branchId: string): Promise<InventoryStatus[]> {
-  if (!supabase) return [];
+  if (!supabase) return localApiRequest<InventoryStatus[]>(`/inventory?branch_id=${branchId}`);
   const { data, error } = await supabase.from('v_inventory_status').select('*').eq('branch_id', branchId).order('name_th');
   if (error) throw error;
   return (data ?? []) as InventoryStatus[];
 }
 
 export async function loadPurchaseOrders(branchId: string): Promise<PurchaseOrderSummary[]> {
-  if (!supabase) return [];
+  if (!supabase) return localApiRequest<PurchaseOrderSummary[]>(`/purchases?branch_id=${branchId}`);
   const { data, error } = await supabase
     .from('purchase_orders')
     .select('id, order_number, status, ordered_at, grand_total, suppliers(name)')
@@ -36,7 +37,7 @@ export async function loadPurchaseOrders(branchId: string): Promise<PurchaseOrde
 }
 
 export async function loadExpenses(branchId: string): Promise<ExpenseSummary[]> {
-  if (!supabase) return [];
+  if (!supabase) return localApiRequest<ExpenseSummary[]>(`/expenses?branch_id=${branchId}`);
   const { data, error } = await supabase
     .from('expenses')
     .select('id, expense_number, description, expense_date, amount, status, payment_method')
@@ -47,21 +48,21 @@ export async function loadExpenses(branchId: string): Promise<ExpenseSummary[]> 
 }
 
 export async function loadSuppliers(): Promise<SupplierSummary[]> {
-  if (!supabase) return [];
+  if (!supabase) return localApiRequest<SupplierSummary[]>('/suppliers');
   const { data, error } = await supabase.from('suppliers').select('id, code, name, contact_name, phone, email, active').order('name');
   if (error) throw error;
   return (data ?? []) as SupplierSummary[];
 }
 
 export async function loadProducts(): Promise<ProductSummary[]> {
-  if (!supabase) return [];
+  if (!supabase) return localApiRequest<ProductSummary[]>('/products');
   const { data, error } = await supabase.from('products').select('id, sku, name_th, name_en, category_id, active').order('sku');
   if (error) throw error;
   return (data ?? []) as ProductSummary[];
 }
 
 export async function loadOperationsSummary(branchId: string): Promise<OperationsSummary> {
-  if (!supabase) return emptySummary;
+  if (!supabase) return localApiRequest<OperationsSummary>(`/summary?branch_id=${branchId}`);
   const [{ data: sales, error: salesError }, { data: expenses, error: expensesError }, { data: stock, error: stockError }, { data: purchases, error: purchasesError }] = await Promise.all([
     supabase.from('v_daily_sales').select('gross_sales, cost_of_goods').eq('branch_id', branchId),
     supabase.from('expenses').select('amount').eq('branch_id', branchId).eq('status', 'paid'),
@@ -95,7 +96,7 @@ export async function createExpense(input: {
   amount: number;
   paymentMethod: 'cash' | 'qr' | 'transfer' | 'card' | 'credit';
 }): Promise<void> {
-  if (!supabase) throw new Error('backend_not_configured');
+  if (!supabase) { await localApiRequest('/expenses', { method: 'POST', body: JSON.stringify(input) }); return; }
   const { error } = await supabase.from('expenses').insert({
     organization_id: input.organizationId,
     branch_id: input.branchId,
@@ -122,7 +123,7 @@ export async function createInventoryItem(input: {
   reorderPoint: number;
   reorderQuantity: number;
 }): Promise<void> {
-  if (!supabase) throw new Error('backend_not_configured');
+  if (!supabase) { await localApiRequest('/inventory-items', { method: 'POST', body: JSON.stringify(input) }); return; }
   const { data, error } = await supabase.from('inventory_items').insert({
     organization_id: input.organizationId,
     sku: input.sku,
@@ -146,7 +147,7 @@ export async function createInventoryItem(input: {
 }
 
 export async function receivePurchaseReceipt(receiptId: string): Promise<void> {
-  if (!supabase) throw new Error('backend_not_configured');
+  if (!supabase) { await localApiRequest(`/purchase-receipts/${receiptId}/receive`, { method: 'POST' }); return; }
   const { error } = await supabase.rpc('receive_purchase_receipt', { p_receipt_id: receiptId });
   if (error) throw error;
 }
@@ -158,7 +159,7 @@ export async function createPurchaseOrder(input: {
   expectedAt?: string;
   items: Array<{ inventoryItemId: string; quantityOrdered: number; unitCost: number }>;
 }): Promise<string> {
-  if (!supabase) throw new Error('backend_not_configured');
+  if (!supabase) { const result = await localApiRequest<{ id: string }>('/purchase-orders', { method: 'POST', body: JSON.stringify(input) }); return result.id; }
   const { data, error } = await supabase.rpc('create_purchase_order', {
     p_branch_id: input.branchId,
     p_supplier_id: input.supplierId,
@@ -176,7 +177,7 @@ export async function createPurchaseReceipt(input: {
   invoiceNumber?: string;
   items: Array<{ inventoryItemId: string; quantityReceived: number; unitCost: number; lotNumber?: string; expiresAt?: string }>;
 }): Promise<string> {
-  if (!supabase) throw new Error('backend_not_configured');
+  if (!supabase) { const result = await localApiRequest<{ id: string }>('/purchase-receipts', { method: 'POST', body: JSON.stringify(input) }); return result.id; }
   const { data, error } = await supabase.rpc('create_purchase_receipt', {
     p_purchase_order_id: input.purchaseOrderId,
     p_receipt_number: input.receiptNumber,
@@ -188,41 +189,41 @@ export async function createPurchaseReceipt(input: {
 }
 
 export async function approvePurchaseOrder(purchaseOrderId: string): Promise<void> {
-  if (!supabase) throw new Error('backend_not_configured');
+  if (!supabase) { await localApiRequest(`/purchase-orders/${purchaseOrderId}/approve`, { method: 'POST' }); return; }
   const { error } = await supabase.rpc('approve_purchase_order', { p_purchase_order_id: purchaseOrderId });
   if (error) throw error;
 }
 
 export async function loadPurchaseOrderItems(purchaseOrderId: string): Promise<Array<{ inventory_item_id: string; quantity_ordered: number; quantity_received: number; unit_cost: number }>> {
-  if (!supabase) return [];
+  if (!supabase) return localApiRequest(`/purchase-orders/${purchaseOrderId}/items`);
   const { data, error } = await supabase.from('purchase_order_items').select('inventory_item_id, quantity_ordered, quantity_received, unit_cost').eq('purchase_order_id', purchaseOrderId).order('id');
   if (error) throw error;
   return (data ?? []).map((row) => ({ inventory_item_id: row.inventory_item_id, quantity_ordered: Number(row.quantity_ordered), quantity_received: Number(row.quantity_received), unit_cost: Number(row.unit_cost) }));
 }
 
 export async function createSupplier(input: { organizationId: string; code: string; name: string; contactName?: string; phone?: string; email?: string }): Promise<string> {
-  if (!supabase) throw new Error('backend_not_configured');
+  if (!supabase) { const result = await localApiRequest<{ id: string }>('/suppliers', { method: 'POST', body: JSON.stringify(input) }); return result.id; }
   const { data, error } = await supabase.rpc('create_supplier', { p_organization_id: input.organizationId, p_code: input.code, p_name: input.name, p_contact_name: input.contactName ?? '', p_phone: input.phone ?? '', p_email: input.email ?? '' });
   if (error) throw error;
   return data as string;
 }
 
 export async function createProduct(input: { organizationId: string; branchId: string; categoryId: string; sku: string; nameTh: string; nameEn?: string; price: number }): Promise<string> {
-  if (!supabase) throw new Error('backend_not_configured');
+  if (!supabase) { const result = await localApiRequest<{ id: string }>('/products', { method: 'POST', body: JSON.stringify(input) }); return result.id; }
   const { data, error } = await supabase.rpc('create_product_with_price', { p_organization_id: input.organizationId, p_branch_id: input.branchId, p_category_id: input.categoryId, p_sku: input.sku, p_name_th: input.nameTh, p_name_en: input.nameEn ?? '', p_price: input.price });
   if (error) throw error;
   return data as string;
 }
 
 export async function saveRecipeVersion(input: { productId: string; branchId: string; yieldQuantity: number; wastePercent: number; lines: Array<{ inventoryItemId: string; quantity: number }> }): Promise<string> {
-  if (!supabase) throw new Error('backend_not_configured');
+  if (!supabase) { const result = await localApiRequest<{ id: string }>('/recipes', { method: 'POST', body: JSON.stringify(input) }); return result.id; }
   const { data, error } = await supabase.rpc('save_recipe_version', { p_product_id: input.productId, p_branch_id: input.branchId, p_yield_quantity: input.yieldQuantity, p_waste_percent: input.wastePercent, p_lines: input.lines.map((line) => ({ inventory_item_id: line.inventoryItemId, quantity: line.quantity })) });
   if (error) throw error;
   return data as string;
 }
 
 export async function adjustInventory(input: { branchId: string; inventoryItemId: string; quantityDelta: number; reason: 'adjustment' | 'purchase' | 'void' | 'refund'; note?: string; idempotencyKey: string }): Promise<void> {
-  if (!supabase) throw new Error('backend_not_configured');
+  if (!supabase) { await localApiRequest('/inventory-adjustments', { method: 'POST', body: JSON.stringify(input) }); return; }
   const { error } = await supabase.rpc('adjust_branch_inventory', { p_branch_id: input.branchId, p_inventory_item_id: input.inventoryItemId, p_quantity_delta: input.quantityDelta, p_reason: input.reason, p_note: input.note ?? '', p_idempotency_key: input.idempotencyKey });
   if (error) throw error;
 }

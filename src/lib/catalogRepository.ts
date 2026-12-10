@@ -1,8 +1,12 @@
 import { supabase } from './supabase';
+import { localApiRequest } from './localApi';
 import type { Product } from '../types/pos';
 
 export async function loadCatalog(branchId: string): Promise<Product[]> {
-  if (!supabase) return [];
+  if (!supabase) {
+    const products = await localApiRequest<Array<{ id: string; sku: string; name_th: string; name_en: string; category: string | null; price: number }>>(`/products?branch_id=${branchId}`);
+    return products.map((product) => ({ id: product.id, sku: product.sku, name_th: product.name_th, name_en: product.name_en, image_path: null, price: Number(product.price), category: product.category ?? 'อื่น ๆ' }));
+  }
 
   const now = new Date().toISOString();
   const productsQuery = await supabase
