@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: synkolab-pos-postgres-local
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: synkolab_pos_local
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_local_dev
+    command: ["postgres", "-c", "wal_level=logical"]
+    ports:
+      - "54329:5432"
+    volumes:
+      - synkolab-pos-postgres-data:/var/lib/postgresql/data
+      - ./local-postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./supabase/migrations:/migrations:ro
+      - ./supabase/seed:/seed:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d synkolab_pos_local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  adminer:
+    image: adminer:4
+    container_name: synkolab-pos-adminer-local
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: ./local-postgres
+    container_name: synkolab-pos-postgres-api-local
+    restart: unless-stopped
+    environment:
+      PORT: 5174
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: synkolab_pos_local
+      PGUSER: postgres
+      PGPASSWORD: postgres_local_dev
+    ports:
+      - "5174:5174"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  synkolab-pos-postgres-data:

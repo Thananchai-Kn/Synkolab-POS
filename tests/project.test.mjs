@@ -84,6 +84,18 @@ test('local SQLite development database is wired without committed data files', 
   assert.match(gitignore, /local-db\/data/);
 });
 
+test('local PostgreSQL stack matches the Supabase migration path', async () => {
+  const compose = await readFile(new URL('../docker-compose.local.yml', import.meta.url), 'utf8');
+  const init = await readFile(new URL('../local-postgres/init/01_apply_migrations.sql', import.meta.url), 'utf8');
+  const apiPackage = await readFile(new URL('../local-postgres/package.json', import.meta.url), 'utf8');
+  assert.match(compose, /postgres:16/);
+  assert.match(compose, /adminer:4/);
+  assert.match(compose, /wal_level=logical/);
+  assert.match(init, /20261209000100_pos_v1_core\.sql/);
+  assert.match(init, /20261210000400_catalog_recipe_stock_admin\.sql/);
+  assert.match(apiPackage, /"pg"/);
+});
+
 test('repository contains no committed secret values', async () => {
   const envExample = await readFile(new URL('../.env.example', import.meta.url), 'utf8');
   assert.match(envExample, /your-project\.supabase\.co/);

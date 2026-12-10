@@ -63,17 +63,19 @@ The preview provides three separate local URLs:
 - `?view=customer` — Customer menu and customization
 - `?view=operations` — Store Operations (legacy alias: `?view=backoffice`)
 
-For the React app without Supabase, start the local SQLite database API first:
+For the React app without Supabase, start the local PostgreSQL stack first:
 
 ```bash
 npm run local:db
 ```
 
-It creates `local-db/data/synkolab-pos.local.sqlite` automatically and seeds SANIT demo data. The file is ignored by Git. In another terminal, run `npm run dev`; when Supabase variables are absent, the React app uses the local API at `http://127.0.0.1:5174/api` and falls back to demo data if the database server is stopped.
+Docker starts PostgreSQL, applies the same POS migrations and seed data, and starts the local API at `http://127.0.0.1:5174/api`. In another terminal, run `npm run dev`; when Supabase variables are absent, the React app uses this PostgreSQL API.
 
-Local database viewer: `http://127.0.0.1:5174/admin`. It provides table browsing, search, refresh, and CSV export. It is intentionally read-only; use the POS screens for data changes.
+Database viewer: `http://127.0.0.1:8081` (Adminer). Use `postgres` as System, `postgres` as Server, `postgres` as Username, `postgres_local_dev` as Password, and `synkolab_pos_local` as Database.
 
-The local database uses Node's built-in `node:sqlite`, so Node.js 22.5 or newer is required for `npm run local:db`.
+The previous SQLite fallback remains available with `npm run local:sqlite`; it is for offline/demo use only.
+
+The local PostgreSQL stack requires Docker Desktop. The frontend still requires Node.js 22.5 or newer.
 
 Each URL shows a local login screen before entering the view. There is no shared sidebar; open the required URL directly. After login, the customer and staff views share the same demo order through `BroadcastChannel` with `localStorage` fallback. This is local-only demo synchronization and does not write to Supabase.
 
