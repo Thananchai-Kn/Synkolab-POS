@@ -32,6 +32,8 @@
 - Static validation for shared schema, price/cost snapshots, branch access, and duplicate-safe source references.
 - Inventory workflow foundation: paid orders post recipe consumption and purchase receipts post stock receipts through idempotent database functions.
 - Ingredient creation form with purchase/base-unit conversion and reorder thresholds.
+- Customer Display menu flow: customer can select products, change quantity, choose dine-in/takeaway, and share the active order with Staff POS in the same browser profile.
+- Local runtime label now distinguishes the PostgreSQL primary path from the SQLite fallback.
 
 ## Phase 3 — hardware and production
 

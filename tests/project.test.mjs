@@ -143,6 +143,17 @@ test('Store Operations UI and repository are wired into the POS app', async () =
   assert.match(repository, /v_inventory_status/);
 });
 
+test('customer display shares the live order with staff tabs', async () => {
+  const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const sharedOrder = await readFile(new URL('../src/features/orders/sharedOrder.ts', import.meta.url), 'utf8');
+  assert.match(app, /เลือกเมนูของคุณ/);
+  assert.match(app, /ออร์เดอร์อัปเดตแบบ Real-time/);
+  assert.match(app, /useSharedOrder/);
+  assert.match(sharedOrder, /BroadcastChannel/);
+  assert.match(sharedOrder, /localStorage/);
+  assert.match(sharedOrder, /synkolab-pos-shared-order-v1/);
+});
+
 test('dependency-free local preview exposes all three POS views', async () => {
   const preview = await readFile(new URL('../local-preview/index.html', import.meta.url), 'utf8');
   const server = await readFile(new URL('../local-preview/server.mjs', import.meta.url), 'utf8');

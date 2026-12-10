@@ -33,7 +33,7 @@ export function StoreOperations() {
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([]);
   const [products, setProducts] = useState<ProductSummary[]>([]);
   const [loading, setLoading] = useState(false);
-  const [notice, setNotice] = useState(isBackendConfigured ? 'กำลังเชื่อมต่อข้อมูล Store Operations' : 'Local database · กำลังเชื่อมต่อ SQLite');
+  const [notice, setNotice] = useState(isBackendConfigured ? 'กำลังเชื่อมต่อข้อมูล Store Operations' : 'Local database · กำลังเชื่อมต่อ PostgreSQL / SQLite');
 
   async function refresh() {
     setLoading(true);
