@@ -56,17 +56,29 @@ test('authenticated pilot wiring is present', async () => {
   assert.match(serviceWorker, /addEventListener\('fetch'/);
 });
 
+test('Store Operations UI and repository are wired into the POS app', async () => {
+  const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const operations = await readFile(new URL('../src/features/storeOperations/StoreOperations.tsx', import.meta.url), 'utf8');
+  const repository = await readFile(new URL('../src/features/storeOperations/storeOperationsRepository.ts', import.meta.url), 'utf8');
+  assert.match(app, /StoreOperations/);
+  assert.match(app, /get\('view'\) === 'operations'/);
+  for (const label of ['วัตถุดิบ', 'จัดซื้อ', 'สต็อก', 'รายรับรายจ่าย', 'รายงาน']) assert.match(operations, new RegExp(label));
+  assert.match(repository, /loadOperationsSummary/);
+  assert.match(repository, /createExpense/);
+  assert.match(repository, /v_inventory_status/);
+});
+
 test('dependency-free local preview exposes all three POS views', async () => {
   const preview = await readFile(new URL('../local-preview/index.html', import.meta.url), 'utf8');
   const server = await readFile(new URL('../local-preview/server.mjs', import.meta.url), 'utf8');
   assert.match(preview, /staff/);
   assert.match(preview, /view==='customer'/);
   assert.match(preview, /view==='backoffice'/);
+  assert.match(preview, /operationsPreview/);
   assert.match(preview, /ระบบจัดการร้าน/);
-  assert.match(preview, /Store Operations/);
+  assert.match(preview, /STORE OPERATIONS/);
   assert.match(preview, /เข้าสู่ระบบพนักงาน/);
   assert.match(preview, /จอลูกค้า/);
-  assert.match(preview, /ระบบหลังบ้าน/);
   assert.doesNotMatch(preview, /<aside class="rail">/);
   assert.match(preview, /BroadcastChannel/);
   assert.match(server, /127\.0\.0\.1/);

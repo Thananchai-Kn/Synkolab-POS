@@ -5,6 +5,7 @@ import { isBackendConfigured } from './lib/supabase';
 import { currentSession, onAuthChange, signIn, signOut } from './lib/auth';
 import { loadCatalog } from './lib/catalogRepository';
 import type { Session } from '@supabase/supabase-js';
+import { StoreOperations } from './features/storeOperations/StoreOperations';
 
 const BRANCH_ID = '00000000-0000-0000-0000-000000000101';
 const TERMINAL_ID = '00000000-0000-0000-0000-000000000201';
@@ -20,6 +21,7 @@ const money = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB
 
 export function App() {
   const customerDisplay = new URLSearchParams(window.location.search).get('display') === 'customer';
+  const storeOperations = new URLSearchParams(window.location.search).get('view') === 'operations';
   const [session, setSession] = useState<Session | null | undefined>(isBackendConfigured ? undefined : null);
   const [products, setProducts] = useState<Product[]>(demoProducts);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -95,6 +97,7 @@ export function App() {
   if (isBackendConfigured && session === undefined) return <div className="loading-screen">กำลังตรวจสอบการเข้าสู่ระบบ</div>;
   if (isBackendConfigured && !session) return <LoginScreen />;
 
+  if (storeOperations) return <StoreOperations />;
   if (customerDisplay) return <CustomerDisplay cart={cart} total={total} />;
 
   return (

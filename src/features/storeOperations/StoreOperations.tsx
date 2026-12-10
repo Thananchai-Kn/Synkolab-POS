@@ -1,0 +1,71 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { signOut } from '../../lib/auth';
+import { isBackendConfigured } from '../../lib/supabase';
+import { createExpense, loadExpenses, loadInventoryStatus, loadOperationsSummary, loadPurchaseOrders } from './storeOperationsRepository';
+import type { ExpenseSummary, InventoryStatus, OperationsSummary, PurchaseOrderSummary, StoreOperationsTab } from '../../types/storeOperations';
+
+const BRANCH_ID = '00000000-0000-0000-0000-000000000101';
+const ORGANIZATION_ID = '00000000-0000-0000-0000-000000000001';
+const EXPENSE_CATEGORY_ID = '00000000-0000-0000-0000-000000007003';
+const money = new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB', maximumFractionDigits: 2 });
+
+const demoInventory: InventoryStatus[] = [
+  { branch_id: BRANCH_ID, branch_name: 'SANIT Main', inventory_item_id: 'demo-1', sku: 'ING-COFFEE-001', name_th: 'เมล็ดกาแฟคั่วกลาง', name_en: 'Medium Roast Coffee Beans', base_unit: 'gram', quantity_on_hand: 12000, quantity_reserved: 0, reorder_point: 1000, average_cost: .85, low_stock: false },
+  { branch_id: BRANCH_ID, branch_name: 'SANIT Main', inventory_item_id: 'demo-2', sku: 'ING-MILK-001', name_th: 'นมสด', name_en: 'Fresh Milk', base_unit: 'ml', quantity_on_hand: 1800, quantity_reserved: 0, reorder_point: 3000, average_cost: .045, low_stock: true },
+  { branch_id: BRANCH_ID, branch_name: 'SANIT Main', inventory_item_id: 'demo-3', sku: 'ING-TEA-001', name_th: 'ชาไทยผง', name_en: 'Thai Tea Powder', base_unit: 'gram', quantity_on_hand: 4000, quantity_reserved: 0, reorder_point: 500, average_cost: .32, low_stock: false },
+];
+const demoPurchases: PurchaseOrderSummary[] = [{ id: 'demo-po-1', order_number: 'PO-20261210-001', supplier_name: 'SANIT Coffee Supply', status: 'approved', ordered_at: '2026-12-10T08:00:00Z', grand_total: 12500 }];
+const demoExpenses: ExpenseSummary[] = [{ id: 'demo-exp-1', expense_number: 'EXP-20261210-001', description: 'ค่าน้ำแข็งและวัสดุสิ้นเปลือง', expense_date: '2026-12-10', amount: 850, status: 'paid', payment_method: 'cash' }];
+const demoSummary: OperationsSummary = { grossSales: 18450, costOfGoods: 5120, expenses: 850, grossProfit: 12480, lowStockCount: 1, openPurchaseOrders: 1 };
+
+const tabs: Array<[StoreOperationsTab, string]> = [
+  ['dashboard', 'ภาพรวม'], ['products', 'สินค้า'], ['ingredients', 'วัตถุดิบ'], ['purchases', 'จัดซื้อ'], ['inventory', 'สต็อก'], ['expenses', 'รายรับรายจ่าย'], ['reports', 'รายงาน'],
+];
+
+export function StoreOperations() {
+  const [tab, setTab] = useState<StoreOperationsTab>('dashboard');
+  const [summary, setSummary] = useState(demoSummary);
+  const [inventory, setInventory] = useState(demoInventory);
+  const [purchases, setPurchases] = useState(demoPurchases);
+  const [expenses, setExpenses] = useState(demoExpenses);
+  const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState(isBackendConfigured ? 'กำลังเชื่อมต่อข้อมูล Store Operations' : 'Local preview · ใช้ข้อมูลตัวอย่าง');
+
+  async function refresh() {
+    if (!isBackendConfigured) return;
+    setLoading(true);
+    try {
+      const [nextSummary, nextInventory, nextPurchases, nextExpenses] = await Promise.all([
+        loadOperationsSummary(BRANCH_ID), loadInventoryStatus(BRANCH_ID), loadPurchaseOrders(BRANCH_ID), loadExpenses(BRANCH_ID),
+      ]);
+      setSummary(nextSummary); setInventory(nextInventory); setPurchases(nextPurchases); setExpenses(nextExpenses); setNotice('ข้อมูลล่าสุดจากฐานข้อมูล POS');
+    } catch { setNotice('โหลดข้อมูลไม่สำเร็จ แสดงข้อมูลตัวอย่างแทน'); }
+    finally { setLoading(false); }
+  }
+
+  useEffect(() => { void refresh(); }, []);
+
+  async function handleSignOut() { await signOut(); }
+
+  return <main className="operations-shell">
+    <header className="operations-topbar"><div><span className="brand-mark">SYNKOLAB</span><span className="brand-subtitle">SANIT Coffee & Bar</span><span className="eyebrow">STORE OPERATIONS / MAIN BRANCH</span><h1>ระบบจัดการร้าน</h1></div><div className="top-actions"><span className="backend-badge">{isBackendConfigured ? 'Supabase' : 'Local preview'}</span><button className="quiet-button" onClick={() => void refresh()} disabled={loading}>{loading ? 'กำลังโหลด' : 'รีเฟรช'}</button><button className="quiet-button" onClick={() => void handleSignOut()}>ออกจากระบบ</button></div></header>
+    <div className="operations-layout"><nav className="operations-nav"><div className="operations-nav-title">STORE OPERATIONS</div>{tabs.map(([key, label]) => <button key={key} className={tab === key ? 'selected' : ''} onClick={() => setTab(key)}>{label}</button>)}<div className="operations-nav-note">{notice}</div></nav><section className="operations-content"><OperationsContent tab={tab} summary={summary} inventory={inventory} purchases={purchases} expenses={expenses} onExpenseCreated={refresh} /></section></div>
+  </main>;
+}
+
+function OperationsContent({ tab, summary, inventory, purchases, expenses, onExpenseCreated }: { tab: StoreOperationsTab; summary: OperationsSummary; inventory: InventoryStatus[]; purchases: PurchaseOrderSummary[]; expenses: ExpenseSummary[]; onExpenseCreated: () => Promise<void> }) {
+  if (tab === 'dashboard') return <><SectionTitle title="ภาพรวมร้าน" subtitle="สรุปยอดขาย ต้นทุน สต็อก และค่าใช้จ่ายจากฐานข้อมูล POS เดียวกัน" /><div className="operations-metrics"><Metric label="ยอดขาย" value={money.format(summary.grossSales)} /><Metric label="ต้นทุนสินค้า" value={money.format(summary.costOfGoods)} /><Metric label="ค่าใช้จ่าย" value={money.format(summary.expenses)} /><Metric label="กำไรขั้นต้น" value={money.format(summary.grossProfit)} /><Metric label="วัตถุดิบใกล้หมด" value={`${summary.lowStockCount} รายการ`} /><Metric label="ใบสั่งซื้อค้าง" value={`${summary.openPurchaseOrders} รายการ`} /></div><div className="operations-card"><h2>สิ่งที่ต้องดำเนินการ</h2><div className="operations-alerts"><span className={summary.lowStockCount ? 'alert warning' : 'alert'}>ตรวจสต็อกวัตถุดิบใกล้หมด {summary.lowStockCount} รายการ</span><span className={summary.openPurchaseOrders ? 'alert warning' : 'alert'}>มีใบสั่งซื้อรอรับสินค้า {summary.openPurchaseOrders} รายการ</span></div></div></>;
+  if (tab === 'ingredients' || tab === 'inventory') return <InventoryPanel inventory={inventory} mode={tab} />;
+  if (tab === 'purchases') return <PurchasePanel purchases={purchases} />;
+  if (tab === 'expenses') return <ExpensePanel expenses={expenses} onCreated={onExpenseCreated} />;
+  if (tab === 'reports') return <ReportsPanel summary={summary} />;
+  return <ProductsPanel />;
+}
+
+function SectionTitle({ title, subtitle }: { title: string; subtitle: string }) { return <div className="operations-heading"><div><span className="eyebrow">SANIT COFFEE & BAR</span><h2>{title}</h2></div><p>{subtitle}</p></div>; }
+function Metric({ label, value }: { label: string; value: string }) { return <div className="operations-metric"><span>{label}</span><strong>{value}</strong></div>; }
+function InventoryPanel({ inventory, mode }: { inventory: InventoryStatus[]; mode: 'ingredients' | 'inventory' }) { return <><SectionTitle title={mode === 'ingredients' ? 'วัตถุดิบ' : 'สต็อกคงเหลือ'} subtitle={mode === 'ingredients' ? 'รายการวัตถุดิบ หน่วยนับ และต้นทุนเฉลี่ย' : 'ยอดคงเหลือแยกสาขา พร้อมจุดสั่งซื้อขั้นต่ำ'} /><div className="operations-card"><div className="operations-card-head"><h2>{mode === 'ingredients' ? 'Ingredient Master' : 'Stock Card'}</h2><button className="dark-button">เพิ่มรายการ</button></div><table className="operations-table"><thead><tr><th>SKU</th><th>รายการ</th><th>หน่วย</th><th>คงเหลือ</th><th>ต้นทุนเฉลี่ย</th><th>สถานะ</th></tr></thead><tbody>{inventory.map((item) => <tr key={item.inventory_item_id}><td>{item.sku}</td><td>{item.name_th}<small>{item.name_en}</small></td><td>{item.base_unit}</td><td>{item.quantity_on_hand.toLocaleString('th-TH')}</td><td>{money.format(item.average_cost)}</td><td><span className={item.low_stock ? 'status-tag warning' : 'status-tag'}>{item.low_stock ? 'ใกล้หมด' : 'ปกติ'}</span></td></tr>)}</tbody></table></div></>; }
+function ProductsPanel() { return <><SectionTitle title="สินค้าและราคา" subtitle="จัดการสินค้า หมวดหมู่ Modifier และราคาขายแยกสาขา" /><div className="operations-card"><div className="operations-card-head"><h2>Product Catalog</h2><button className="dark-button">เพิ่มสินค้า</button></div><p className="operations-empty-note">Product CRUD, image upload, modifier และ price history จะเชื่อมกับ Supabase ในขั้นถัดไป</p></div></>; }
+function PurchasePanel({ purchases }: { purchases: PurchaseOrderSummary[] }) { return <><SectionTitle title="การจัดซื้อ" subtitle="สร้างใบสั่งซื้อ ติดตามการอนุมัติ และรับสินค้าเข้าสต็อก" /><div className="operations-card"><div className="operations-card-head"><h2>Purchase Orders</h2><button className="dark-button">สร้างใบสั่งซื้อ</button></div><table className="operations-table"><thead><tr><th>เลขที่</th><th>Supplier</th><th>วันที่</th><th>ยอดรวม</th><th>สถานะ</th></tr></thead><tbody>{purchases.map((item) => <tr key={item.id}><td>{item.order_number}</td><td>{item.supplier_name}</td><td>{new Date(item.ordered_at).toLocaleDateString('th-TH')}</td><td>{money.format(item.grand_total)}</td><td><span className="status-tag">{item.status}</span></td></tr>)}</tbody></table></div></>; }
+function ExpensePanel({ expenses, onCreated }: { expenses: ExpenseSummary[]; onCreated: () => Promise<void> }) { const [description, setDescription] = useState(''); const [amount, setAmount] = useState(''); const [busy, setBusy] = useState(false); async function submit(event: FormEvent) { event.preventDefault(); if (!description || Number(amount) <= 0) return; setBusy(true); try { await createExpense({ organizationId: ORGANIZATION_ID, branchId: BRANCH_ID, categoryId: EXPENSE_CATEGORY_ID, expenseNumber: `EXP-${Date.now()}`, expenseDate: new Date().toISOString().slice(0, 10), description, amount: Number(amount), paymentMethod: 'cash' }); setDescription(''); setAmount(''); await onCreated(); } catch { /* local preview keeps the form usable without a backend */ } finally { setBusy(false); } } return <><SectionTitle title="รายรับรายจ่าย" subtitle="บันทึกรายจ่าย ตรวจสอบสถานะ และเตรียมกระทบยอดกับเงินสด" /><div className="operations-two-column"><form className="operations-card operations-form" onSubmit={submit}><h2>บันทึกรายจ่าย</h2><label>รายละเอียด<input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="เช่น ค่าน้ำแข็ง" /></label><label>จำนวนเงิน<input type="number" min="0" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" /></label><button className="dark-button" disabled={busy}>{busy ? 'กำลังบันทึก' : 'บันทึกรายการ'}</button></form><div className="operations-card"><h2>รายการล่าสุด</h2><table className="operations-table compact"><thead><tr><th>รายการ</th><th>วันที่</th><th>จำนวนเงิน</th></tr></thead><tbody>{expenses.map((item) => <tr key={item.id}><td>{item.description}<small>{item.expense_number}</small></td><td>{item.expense_date}</td><td>{money.format(item.amount)}</td></tr>)}</tbody></table></div></div></>; }
+function ReportsPanel({ summary }: { summary: OperationsSummary }) { return <><SectionTitle title="รายงาน" subtitle="รายงานยอดขาย ต้นทุน ค่าใช้จ่าย และกำไรของสาขา" /><div className="operations-card"><h2>Profit & Loss Summary</h2><div className="report-lines"><div><span>รายรับจากการขาย</span><strong>{money.format(summary.grossSales)}</strong></div><div><span>ต้นทุนสินค้า</span><strong>{money.format(summary.costOfGoods)}</strong></div><div><span>ค่าใช้จ่าย</span><strong>{money.format(summary.expenses)}</strong></div><div className="report-total"><span>กำไรสุทธิประมาณการ</span><strong>{money.format(summary.grossProfit)}</strong></div></div><button className="dark-button">Export CSV</button></div></>; }
