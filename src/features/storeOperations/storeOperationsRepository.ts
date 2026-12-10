@@ -1,5 +1,5 @@
 import { supabase } from '../../lib/supabase';
-import type { ExpenseSummary, InventoryStatus, OperationsSummary, PurchaseOrderSummary } from '../../types/storeOperations';
+import type { ExpenseSummary, InventoryStatus, OperationsSummary, ProductSummary, PurchaseOrderSummary, SupplierSummary } from '../../types/storeOperations';
 
 const emptySummary: OperationsSummary = {
   grossSales: 0,
@@ -44,6 +44,20 @@ export async function loadExpenses(branchId: string): Promise<ExpenseSummary[]> 
     .order('expense_date', { ascending: false });
   if (error) throw error;
   return (data ?? []).map((row) => ({ ...row, amount: Number(row.amount) })) as ExpenseSummary[];
+}
+
+export async function loadSuppliers(): Promise<SupplierSummary[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('suppliers').select('id, code, name, contact_name, phone, email, active').order('name');
+  if (error) throw error;
+  return (data ?? []) as SupplierSummary[];
+}
+
+export async function loadProducts(): Promise<ProductSummary[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('products').select('id, sku, name_th, name_en, category_id, active').order('sku');
+  if (error) throw error;
+  return (data ?? []) as ProductSummary[];
 }
 
 export async function loadOperationsSummary(branchId: string): Promise<OperationsSummary> {
@@ -184,4 +198,31 @@ export async function loadPurchaseOrderItems(purchaseOrderId: string): Promise<A
   const { data, error } = await supabase.from('purchase_order_items').select('inventory_item_id, quantity_ordered, quantity_received, unit_cost').eq('purchase_order_id', purchaseOrderId).order('id');
   if (error) throw error;
   return (data ?? []).map((row) => ({ inventory_item_id: row.inventory_item_id, quantity_ordered: Number(row.quantity_ordered), quantity_received: Number(row.quantity_received), unit_cost: Number(row.unit_cost) }));
+}
+
+export async function createSupplier(input: { organizationId: string; code: string; name: string; contactName?: string; phone?: string; email?: string }): Promise<string> {
+  if (!supabase) throw new Error('backend_not_configured');
+  const { data, error } = await supabase.rpc('create_supplier', { p_organization_id: input.organizationId, p_code: input.code, p_name: input.name, p_contact_name: input.contactName ?? '', p_phone: input.phone ?? '', p_email: input.email ?? '' });
+  if (error) throw error;
+  return data as string;
+}
+
+export async function createProduct(input: { organizationId: string; branchId: string; categoryId: string; sku: string; nameTh: string; nameEn?: string; price: number }): Promise<string> {
+  if (!supabase) throw new Error('backend_not_configured');
+  const { data, error } = await supabase.rpc('create_product_with_price', { p_organization_id: input.organizationId, p_branch_id: input.branchId, p_category_id: input.categoryId, p_sku: input.sku, p_name_th: input.nameTh, p_name_en: input.nameEn ?? '', p_price: input.price });
+  if (error) throw error;
+  return data as string;
+}
+
+export async function saveRecipeVersion(input: { productId: string; branchId: string; yieldQuantity: number; wastePercent: number; lines: Array<{ inventoryItemId: string; quantity: number }> }): Promise<string> {
+  if (!supabase) throw new Error('backend_not_configured');
+  const { data, error } = await supabase.rpc('save_recipe_version', { p_product_id: input.productId, p_branch_id: input.branchId, p_yield_quantity: input.yieldQuantity, p_waste_percent: input.wastePercent, p_lines: input.lines.map((line) => ({ inventory_item_id: line.inventoryItemId, quantity: line.quantity })) });
+  if (error) throw error;
+  return data as string;
+}
+
+export async function adjustInventory(input: { branchId: string; inventoryItemId: string; quantityDelta: number; reason: 'adjustment' | 'purchase' | 'void' | 'refund'; note?: string; idempotencyKey: string }): Promise<void> {
+  if (!supabase) throw new Error('backend_not_configured');
+  const { error } = await supabase.rpc('adjust_branch_inventory', { p_branch_id: input.branchId, p_inventory_item_id: input.inventoryItemId, p_quantity_delta: input.quantityDelta, p_reason: input.reason, p_note: input.note ?? '', p_idempotency_key: input.idempotencyKey });
+  if (error) throw error;
 }

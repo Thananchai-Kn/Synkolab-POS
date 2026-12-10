@@ -1,4 +1,4 @@
-export type StoreOperationsTab = 'dashboard' | 'products' | 'ingredients' | 'purchases' | 'inventory' | 'expenses' | 'reports';
+export type StoreOperationsTab = 'dashboard' | 'products' | 'ingredients' | 'suppliers' | 'purchases' | 'inventory' | 'expenses' | 'reports';
 
 export interface InventoryStatus {
   branch_id: string;
@@ -41,4 +41,23 @@ export interface OperationsSummary {
   grossProfit: number;
   lowStockCount: number;
   openPurchaseOrders: number;
+}
+
+export interface SupplierSummary {
+  id: string;
+  code: string;
+  name: string;
+  contact_name: string;
+  phone: string;
+  email: string;
+  active: boolean;
+}
+
+export interface ProductSummary {
+  id: string;
+  sku: string;
+  name_th: string;
+  name_en: string;
+  category_id: string | null;
+  active: boolean;
 }

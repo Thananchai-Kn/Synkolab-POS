@@ -57,6 +57,16 @@ test('inventory workflows post paid sales and receipts idempotently', async () =
   assert.match(seed, /00000000-0000-0000-0000-000000008001/);
 });
 
+test('catalog, supplier, recipe, and stock administration RPCs are present', async () => {
+  const adminMigration = await readFile(new URL('../supabase/migrations/20261210000400_catalog_recipe_stock_admin.sql', import.meta.url), 'utf8');
+  assert.match(adminMigration, /create_supplier/);
+  assert.match(adminMigration, /create_product_with_price/);
+  assert.match(adminMigration, /save_recipe_version/);
+  assert.match(adminMigration, /adjust_branch_inventory/);
+  assert.match(adminMigration, /audit_logs/);
+  assert.match(adminMigration, /idempotency_key/);
+});
+
 test('repository contains no committed secret values', async () => {
   const envExample = await readFile(new URL('../.env.example', import.meta.url), 'utf8');
   assert.match(envExample, /your-project\.supabase\.co/);
@@ -79,7 +89,7 @@ test('Store Operations UI and repository are wired into the POS app', async () =
   const repository = await readFile(new URL('../src/features/storeOperations/storeOperationsRepository.ts', import.meta.url), 'utf8');
   assert.match(app, /StoreOperations/);
   assert.match(app, /get\('view'\) === 'operations'/);
-  for (const label of ['วัตถุดิบ', 'จัดซื้อ', 'สต็อก', 'รายรับรายจ่าย', 'รายงาน']) assert.match(operations, new RegExp(label));
+  for (const label of ['วัตถุดิบ', 'Supplier', 'สินค้า', 'Recipe', 'จัดซื้อ', 'สต็อก', 'รายรับรายจ่าย', 'รายงาน']) assert.match(operations, new RegExp(label));
   assert.match(repository, /loadOperationsSummary/);
   assert.match(repository, /createExpense/);
   assert.match(repository, /createInventoryItem/);
@@ -88,6 +98,10 @@ test('Store Operations UI and repository are wired into the POS app', async () =
   assert.match(repository, /createPurchaseReceipt/);
   assert.match(repository, /approvePurchaseOrder/);
   assert.match(repository, /loadPurchaseOrderItems/);
+  assert.match(repository, /createSupplier/);
+  assert.match(repository, /createProduct/);
+  assert.match(repository, /saveRecipeVersion/);
+  assert.match(repository, /adjustInventory/);
   assert.match(repository, /v_inventory_status/);
 });
 
