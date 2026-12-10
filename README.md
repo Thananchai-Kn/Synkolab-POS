@@ -10,7 +10,7 @@ Development branch:
 
 ## Status
 
-Alpha foundation: React/Vite POS shell, Supabase schema/RLS/RPC, seed data, offline queue, customer-display preview, Supabase Auth login, database catalog loading, and PWA shell are present. Production hardware, payment provider, and full database test execution remain pending.
+Hardened pilot foundation: React/Vite POS shell, shared Supabase schema/RLS/RPC, local PostgreSQL, offline queue, authenticated active-order Realtime draft, cash reconciliation, QR callback commit boundary, Supabase Auth login, catalog loading, and PWA shell are present. Production hardware, provider Edge Function/signature verification, pairing-code flow, and disposable-project database tests remain pending.
 
 ## Project principles
 

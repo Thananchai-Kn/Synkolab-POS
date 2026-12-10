@@ -10,15 +10,15 @@ npm install
 
 Create a new Supabase project dedicated to POS. Staff POS, Customer Display, and Store Operations use this same project. Do not point it at the old backoffice MySQL database and do not commit credentials.
 
-Apply the migration and demo seed using the Supabase CLI or SQL editor:
+Apply every migration and then the demo seed using the Supabase CLI or SQL editor:
 
 ```bash
 supabase db push
 ```
 
-The migration is:
+The migration set is all files under:
 
-`supabase/migrations/20261209000100_pos_v1_core.sql`
+`supabase/migrations/`
 
 The seed is:
 
@@ -69,7 +69,7 @@ For the React app without Supabase, start the local PostgreSQL stack first:
 npm run local:db
 ```
 
-Docker starts PostgreSQL, applies the same POS migrations and seed data, and starts the local API at `http://127.0.0.1:5174/api`. In another terminal, run `npm run dev`; when Supabase variables are absent, the React app uses this PostgreSQL API.
+Docker starts PostgreSQL, applies the same POS migrations and seed data, reapplies the idempotent operational migrations to an existing local volume, and starts the local API at `http://127.0.0.1:5174/api`. In another terminal, run `npm run dev`; when Supabase variables are absent, the React app uses this PostgreSQL API.
 
 `npm run local:db` checks Docker automatically. If Colima/Docker is stopped, it starts the SQLite fallback at the same API port so local POS remains accessible. To require PostgreSQL and fail instead of falling back, use `npm run local:db:postgres` after starting Docker.
 
@@ -79,7 +79,7 @@ The previous SQLite fallback remains available with `npm run local:sqlite`; it i
 
 The local PostgreSQL stack requires Docker Desktop. The frontend still requires Node.js 22.5 or newer.
 
-Each URL shows a local login screen before entering the view. There is no shared sidebar; open the required URL directly. After login, the customer and staff views share the same demo order through `BroadcastChannel` with `localStorage` fallback. This is local-only demo synchronization and does not write to Supabase.
+Each URL shows a login screen when Supabase is configured. There is no shared sidebar; open the required URL directly. Without Supabase, the customer and staff views share the local demo order through `BroadcastChannel` with `localStorage` fallback. With Supabase Auth, the active draft is also stored per branch/terminal and synchronized through Realtime so separate devices can receive the same order.
 
 Customer Display preview:
 
@@ -90,6 +90,7 @@ Customer Display preview:
 ```bash
 npm test
 npm run build
+npm run verify:local
 ```
 
-The current test suite validates project structure, migration safety markers, and absence of committed secret values. Full database/RLS tests require a disposable Supabase project and are intentionally not run against production.
+`npm run verify:local` checks the running PostgreSQL API. Add `-- --exercise-cash` only on a disposable local database to test open-session, duplicate guard, movement, and close reconciliation. Full database/RLS/Realtime tests require a disposable Supabase project and are intentionally not run against production.
