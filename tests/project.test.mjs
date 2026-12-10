@@ -69,12 +69,16 @@ test('catalog, supplier, recipe, and stock administration RPCs are present', asy
 
 test('local SQLite development database is wired without committed data files', async () => {
   const localServer = await readFile(new URL('../local-db/server.mjs', import.meta.url), 'utf8');
+  const localAdmin = await readFile(new URL('../local-db/admin.html', import.meta.url), 'utf8');
   const localApi = await readFile(new URL('../src/lib/localApi.ts', import.meta.url), 'utf8');
   const packageJson = await readFile(new URL('../package.json', import.meta.url), 'utf8');
   const gitignore = await readFile(new URL('../.gitignore', import.meta.url), 'utf8');
   assert.match(localServer, /DatabaseSync/);
   assert.match(localServer, /CREATE TABLE IF NOT EXISTS/);
   assert.match(localServer, /postPaidOrder/);
+  assert.match(localServer, /\/api\/admin\/tables/);
+  assert.match(localAdmin, /Export CSV/);
+  assert.match(localAdmin, /read-only admin view/i);
   assert.match(localApi, /127\.0\.0\.1:5174\/api/);
   assert.match(packageJson, /local:db/);
   assert.match(gitignore, /local-db\/data/);

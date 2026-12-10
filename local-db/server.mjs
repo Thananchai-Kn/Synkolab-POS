@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -71,13 +71,27 @@ function json(res, status, body) { res.writeHead(status, { 'Content-Type': 'appl
 async function body(req) { let raw = ''; for await (const chunk of req) raw += chunk; return raw ? JSON.parse(raw) : {}; }
 function error(res, status, message) { json(res, status, { error: message }); }
 function inventoryRows(branchId = BRANCH_ID) { return all('SELECT bi.branch_id, b.name branch_name, bi.inventory_item_id, ii.sku, ii.name_th, ii.name_en, ii.base_unit, bi.quantity_on_hand, bi.quantity_reserved, bi.reorder_point, bi.average_cost, CASE WHEN bi.quantity_on_hand - bi.quantity_reserved <= bi.reorder_point THEN 1 ELSE 0 END low_stock FROM branch_inventory bi JOIN inventory_items ii ON ii.id = bi.inventory_item_id JOIN branches b ON b.id = bi.branch_id WHERE bi.branch_id = ? ORDER BY ii.name_th', branchId).map((row) => ({ ...row, low_stock: Boolean(row.low_stock) })); }
+function tableNames() { return all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").map((row) => row.name); }
+function safeTable(name) { return tableNames().includes(name) ? name : null; }
+function tableColumns(name) { return all(`PRAGMA table_info("${name.replaceAll('"', '""')}")`).map((row) => row.name); }
 function postPaidOrder(orderId) { const order = one('SELECT * FROM orders WHERE id = ?', orderId); if (!order || order.status !== 'paid') return; const items = all('SELECT * FROM order_items WHERE order_id = ?', orderId); let totalCost = 0; for (const item of items) { const recipe = all('SELECT rl.inventory_item_id, rl.quantity, bi.average_cost FROM recipe_versions rv JOIN recipe_lines rl ON rl.recipe_version_id = rv.id JOIN branch_inventory bi ON bi.inventory_item_id = rl.inventory_item_id AND bi.branch_id = ? WHERE rv.product_id = ? AND rv.active = 1', order.branch_id, item.product_id); let lineCost = 0; for (const ingredient of recipe) { const required = ingredient.quantity * item.quantity; const key = `sale:${orderId}:${item.id}:${ingredient.inventory_item_id}`; const movement = run('INSERT OR IGNORE INTO inventory_movements (id, branch_id, inventory_item_id, order_id, quantity_delta, reason, source_type, source_id, unit_cost, idempotency_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id(), order.branch_id, ingredient.inventory_item_id, orderId, -required, 'sale', 'order_item', item.id, ingredient.average_cost, key, now()); if (movement.changes) run('UPDATE branch_inventory SET quantity_on_hand = quantity_on_hand - ?, updated_at = ? WHERE branch_id = ? AND inventory_item_id = ?', required, now(), order.branch_id, ingredient.inventory_item_id); lineCost += required * ingredient.average_cost; } run('UPDATE order_items SET unit_cost_snapshot = ?, cost_total_snapshot = ? WHERE id = ?', item.quantity ? lineCost / item.quantity : 0, lineCost, item.id); totalCost += lineCost; } run('INSERT OR IGNORE INTO financial_entries (id, organization_id, branch_id, entry_type, source_type, source_id, entry_date, amount, payment_method, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id(), order.organization_id, order.branch_id, 'income', 'order', orderId, now().slice(0, 10), order.grand_total, 'local', `รายรับจาก POS ${order.order_number}`); audit('post_paid_order', 'order', orderId, { cost: totalCost }, order.branch_id); }
 
 async function route(req, res) {
   if (req.method === 'OPTIONS') return json(res, 204, {});
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`); const path = url.pathname; const branchId = url.searchParams.get('branch_id') || BRANCH_ID;
   try {
+    if (req.method === 'GET' && (path === '/admin' || path === '/admin/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(readFileSync(join(ROOT, 'admin.html'))); }
     if (req.method === 'GET' && path === '/api/health') return json(res, 200, { ok: true, database: DB_PATH, engine: 'sqlite' });
+    if (req.method === 'GET' && path === '/api/admin/tables') return json(res, 200, tableNames().map((name) => ({ name, count: one(`SELECT COUNT(*) count FROM "${name.replaceAll('"', '""')}"`).count })));
+    if (req.method === 'GET' && path.startsWith('/api/admin/table/')) {
+      const table = safeTable(decodeURIComponent(path.slice('/api/admin/table/'.length)));
+      if (!table) return error(res, 404, 'table_not_found');
+      const columns = tableColumns(table); const query = url.searchParams.get('q')?.trim() ?? ''; const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 100), 1), 500); const offset = Math.max(Number(url.searchParams.get('offset') || 0), 0); const quoted = `"${table.replaceAll('"', '""')}"`;
+      const params = []; let where = '';
+      if (query) { where = ` WHERE ${columns.map((column) => `CAST("${column.replaceAll('"', '""')}" AS TEXT) LIKE ?`).join(' OR ')}`; params.push(...columns.map(() => `%${query}%`)); }
+      const rows = all(`SELECT * FROM ${quoted}${where} LIMIT ? OFFSET ?`, ...params, limit, offset); const total = one(`SELECT COUNT(*) count FROM ${quoted}${where}`, ...params).count;
+      return json(res, 200, { table, columns, rows, total, limit, offset });
+    }
     if (req.method === 'GET' && path === '/api/inventory') return json(res, 200, inventoryRows(branchId));
     if (req.method === 'GET' && path === '/api/suppliers') return json(res, 200, all('SELECT id, code, name, contact_name, phone, email, active FROM suppliers ORDER BY name').map((row) => ({ ...row, active: Boolean(row.active) })));
     if (req.method === 'GET' && path === '/api/products') return json(res, 200, all("SELECT p.id, p.sku, p.name_th, p.name_en, p.category_id, p.active, c.name_th category, COALESCE((SELECT price FROM product_prices pp WHERE pp.product_id = p.id AND pp.branch_id = ? ORDER BY pp.effective_from DESC LIMIT 1), 0) price FROM products p LEFT JOIN categories c ON c.id = p.category_id ORDER BY p.sku", branchId).map((row) => ({ ...row, active: Boolean(row.active), price: Number(row.price) })));
