@@ -146,8 +146,9 @@ test('Store Operations UI and repository are wired into the POS app', async () =
 test('customer display shares the live order with staff tabs', async () => {
   const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
   const sharedOrder = await readFile(new URL('../src/features/orders/sharedOrder.ts', import.meta.url), 'utf8');
-  assert.match(app, /เลือกเมนูของคุณ/);
-  assert.match(app, /ออร์เดอร์อัปเดตแบบ Real-time/);
+  assert.match(app, /เลือกสิ่งที่ใช่สำหรับวันนี้/);
+  assert.match(app, /ดูเมนูทั้งหมด/);
+  assert.match(app, /กดที่เมนูเพื่อเพิ่มลงในรายการ/);
   assert.match(app, /useSharedOrder/);
   assert.match(sharedOrder, /BroadcastChannel/);
   assert.match(sharedOrder, /localStorage/);
