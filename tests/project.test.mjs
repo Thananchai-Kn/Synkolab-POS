@@ -87,6 +87,7 @@ test('Store Operations UI and repository are wired into the POS app', async () =
   assert.match(repository, /createPurchaseOrder/);
   assert.match(repository, /createPurchaseReceipt/);
   assert.match(repository, /approvePurchaseOrder/);
+  assert.match(repository, /loadPurchaseOrderItems/);
   assert.match(repository, /v_inventory_status/);
 });
 

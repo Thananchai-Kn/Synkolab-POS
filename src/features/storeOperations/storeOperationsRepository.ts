@@ -178,3 +178,10 @@ export async function approvePurchaseOrder(purchaseOrderId: string): Promise<voi
   const { error } = await supabase.rpc('approve_purchase_order', { p_purchase_order_id: purchaseOrderId });
   if (error) throw error;
 }
+
+export async function loadPurchaseOrderItems(purchaseOrderId: string): Promise<Array<{ inventory_item_id: string; quantity_ordered: number; quantity_received: number; unit_cost: number }>> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.from('purchase_order_items').select('inventory_item_id, quantity_ordered, quantity_received, unit_cost').eq('purchase_order_id', purchaseOrderId).order('id');
+  if (error) throw error;
+  return (data ?? []).map((row) => ({ inventory_item_id: row.inventory_item_id, quantity_ordered: Number(row.quantity_ordered), quantity_received: Number(row.quantity_received), unit_cost: Number(row.unit_cost) }));
+}
