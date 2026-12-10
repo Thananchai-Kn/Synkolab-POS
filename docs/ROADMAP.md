@@ -35,6 +35,10 @@
 - Customer Display menu flow: customer can select products, change quantity, choose dine-in/takeaway, and share the active order with Staff POS in the same browser profile.
 - Modifier quick selection: product options load from the shared catalog, enforce min/max selection, and snapshot option names and price deltas into local PostgreSQL orders.
 - Local runtime label now distinguishes the PostgreSQL primary path from the SQLite fallback.
+- Cash session core: opening float, branch/terminal-scoped movements, duplicate-open guard, close reconciliation, and cash-sale ledger trigger.
+- Local recheck tooling: `npm run verify:local` for read-only API checks and optional disposable cash workflow checks.
+- PWA shell caching for the application shell while leaving API requests out of the cache.
+- Reports screen now exports the displayed Profit & Loss summary as CSV.
 
 ## Phase 3 — hardware and production
 

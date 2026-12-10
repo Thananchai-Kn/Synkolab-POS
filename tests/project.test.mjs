@@ -40,6 +40,23 @@ test('Store Operations schema covers stock, purchasing, costing and finance in t
   assert.match(seed, /expense_categories/);
 });
 
+test('cash session reconciliation is transactional and duplicate-safe', async () => {
+  const cash = await readFile(new URL('../supabase/migrations/20261210000500_cash_reconciliation.sql', import.meta.url), 'utf8');
+  const cashHardening = await readFile(new URL('../supabase/migrations/20261210000600_cash_sale_trigger_hardening.sql', import.meta.url), 'utf8');
+  const init = await readFile(new URL('../local-postgres/init/01_apply_migrations.sql', import.meta.url), 'utf8');
+  for (const fn of ['open_cash_session', 'record_cash_movement', 'close_cash_session', 'record_confirmed_cash_payment']) assert.match(cash, new RegExp(`function public\\.${fn}`));
+  assert.match(cash, /cash_sessions_one_open_per_terminal/);
+  assert.match(cash, /payments_record_confirmed_cash/);
+  assert.match(cash, /reference_id = new.id/);
+  assert.match(cash, /movements only avoids counting the opening cash twice/);
+  assert.match(init, /20261210000500_cash_reconciliation\.sql/);
+  assert.match(cashHardening, /cash_sale_reference_unique/);
+  assert.match(cashHardening, /record_paid_order_cash/);
+  assert.match(cashHardening, /on conflict \(cash_session_id, reference_id\)/);
+  assert.match(init, /20261210000600_cash_sale_trigger_hardening\.sql/);
+  assert.match(init, /001_demo_data\.sql/);
+});
+
 test('inventory workflows post paid sales and receipts idempotently', async () => {
   const workflow = await readFile(new URL('../supabase/migrations/20261210000300_inventory_workflows.sql', import.meta.url), 'utf8');
   const seed = await readFile(new URL('../supabase/seed/001_demo_data.sql', import.meta.url), 'utf8');
@@ -105,6 +122,17 @@ test('local database start command has a safe SQLite fallback when Docker is sto
   assert.match(packageJson, /"local:db": "node scripts\/start-local-db\.mjs"/);
 });
 
+test('local verification and PWA shell are present', async () => {
+  const verifier = await readFile(new URL('../scripts/verify-local-api.mjs', import.meta.url), 'utf8');
+  const serviceWorker = await readFile(new URL('../public/sw.js', import.meta.url), 'utf8');
+  const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.match(verifier, /--exercise-cash/);
+  assert.match(verifier, /expectedCash/);
+  assert.match(serviceWorker, /caches\.open/);
+  assert.match(serviceWorker, /startsWith\('\/api\/'\)/);
+  assert.ok(packageJson.scripts['verify:local']);
+});
+
 test('repository contains no committed secret values', async () => {
   const envExample = await readFile(new URL('../.env.example', import.meta.url), 'utf8');
   assert.match(envExample, /your-project\.supabase\.co/);
@@ -141,6 +169,8 @@ test('Store Operations UI and repository are wired into the POS app', async () =
   assert.match(repository, /saveRecipeVersion/);
   assert.match(repository, /adjustInventory/);
   assert.match(repository, /v_inventory_status/);
+  assert.match(operations, /download = `synkolab-pnl-/);
+  assert.match(operations, /closeCashSession/);
 });
 
 test('customer display shares the live order with staff tabs', async () => {

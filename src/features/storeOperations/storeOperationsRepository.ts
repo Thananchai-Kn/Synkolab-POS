@@ -1,6 +1,6 @@
 import { supabase } from '../../lib/supabase';
 import { localApiRequest } from '../../lib/localApi';
-import type { ExpenseSummary, InventoryStatus, OperationsSummary, ProductSummary, PurchaseOrderSummary, SupplierSummary } from '../../types/storeOperations';
+import type { CashMovement, CashSession, ExpenseSummary, InventoryStatus, OperationsSummary, ProductSummary, PurchaseOrderSummary, SupplierSummary } from '../../types/storeOperations';
 
 const emptySummary: OperationsSummary = {
   grossSales: 0,
@@ -10,6 +10,38 @@ const emptySummary: OperationsSummary = {
   lowStockCount: 0,
   openPurchaseOrders: 0,
 };
+
+export async function loadCashSession(branchId: string, terminalId: string): Promise<{ session: CashSession | null; movements: CashMovement[] }> {
+  if (!supabase) return localApiRequest<{ session: CashSession | null; movements: CashMovement[] }>(`/cash-session?branch_id=${branchId}&terminal_id=${terminalId}`);
+  const { data: session, error } = await supabase.from('cash_sessions').select('id, branch_id, terminal_id, opening_cash, expected_cash, closing_cash, difference, status, opened_at').eq('branch_id', branchId).eq('terminal_id', terminalId).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw error;
+  if (!session) return { session: null, movements: [] };
+  const { data: movements, error: movementError } = await supabase.from('cash_movements').select('id, movement_type, amount, direction, reference_id, note, created_at').eq('cash_session_id', session.id).order('created_at');
+  if (movementError) throw movementError;
+  return { session: session as CashSession, movements: (movements ?? []).map((row) => ({ ...row, amount: Number(row.amount) })) as CashMovement[] };
+}
+
+export async function openCashSession(input: { branchId: string; terminalId: string; openingCash: number }): Promise<string> {
+  if (!supabase) { const result = await localApiRequest<{ id: string }>('/cash-sessions', { method: 'POST', body: JSON.stringify(input) }); return result.id; }
+  const { data, error } = await supabase.rpc('open_cash_session', { p_branch_id: input.branchId, p_terminal_id: input.terminalId, p_opening_cash: input.openingCash });
+  if (error) throw error;
+  return data as string;
+}
+
+export async function recordCashMovement(input: { cashSessionId: string; movementType: 'expense' | 'withdrawal' | 'adjustment'; amount: number; direction: 'in' | 'out'; note?: string }): Promise<string> {
+  if (!supabase) { const result = await localApiRequest<{ id: string }>(`/cash-sessions/${input.cashSessionId}/movements`, { method: 'POST', body: JSON.stringify(input) }); return result.id; }
+  const { data, error } = await supabase.rpc('record_cash_movement', { p_cash_session_id: input.cashSessionId, p_movement_type: input.movementType, p_amount: input.amount, p_direction: input.direction, p_note: input.note ?? '' });
+  if (error) throw error;
+  return data as string;
+}
+
+export async function closeCashSession(input: { cashSessionId: string; closingCash: number; note?: string }): Promise<{ expectedCash: number; closingCash: number; difference: number }> {
+  if (!supabase) return localApiRequest(`/cash-sessions/${input.cashSessionId}/close`, { method: 'POST', body: JSON.stringify(input) });
+  const { data, error } = await supabase.rpc('close_cash_session', { p_cash_session_id: input.cashSessionId, p_closing_cash: input.closingCash, p_note: input.note ?? '' });
+  if (error) throw error;
+  const row = Array.isArray(data) ? data[0] : data;
+  return { expectedCash: Number(row.expected_cash), closingCash: Number(row.closing_cash), difference: Number(row.difference) };
+}
 
 export async function loadInventoryStatus(branchId: string): Promise<InventoryStatus[]> {
   if (!supabase) return localApiRequest<InventoryStatus[]>(`/inventory?branch_id=${branchId}`);

@@ -7,11 +7,19 @@ types.setTypeParser(1700, Number);
 const PORT = Number(process.env.PORT || 5174);
 const ORG_ID = '00000000-0000-0000-0000-000000000001';
 const BRANCH_ID = '00000000-0000-0000-0000-000000000101';
+const TERMINAL_ID = '00000000-0000-0000-0000-000000000201';
+const LOCAL_USER_ID = '00000000-0000-0000-0000-000000000901';
 const pool = new Pool({ host: process.env.PGHOST || 'postgres', port: Number(process.env.PGPORT || 5432), database: process.env.PGDATABASE || 'synkolab_pos_local', user: process.env.PGUSER || 'postgres', password: process.env.PGPASSWORD || 'postgres_local_dev' });
 const id = () => randomUUID();
 const now = () => new Date().toISOString();
 const query = (text, values = []) => pool.query(text, values);
 const audit = (client, action, entityType, entityId, metadata = {}, branchId = BRANCH_ID) => client.query('insert into public.audit_logs (organization_id, branch_id, action, entity_type, entity_id, metadata) values ($1,$2,$3,$4,$5,$6::jsonb)', [ORG_ID, branchId, action, entityType, entityId, JSON.stringify(metadata)]);
+
+async function ensureLocalIdentity() {
+  await query('insert into auth.users (id) values ($1) on conflict (id) do nothing', [LOCAL_USER_ID]);
+  await query('insert into public.profiles (id,organization_id,display_name,locale) values ($1,$2,$3,$4) on conflict (id) do nothing', [LOCAL_USER_ID, ORG_ID, 'Local Development User', 'th']);
+  await query("insert into public.branch_members (branch_id,user_id,role) values ($1,$2,'owner') on conflict (branch_id,user_id) do nothing", [BRANCH_ID, LOCAL_USER_ID]);
+}
 
 function send(res, status, body) { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' }); res.end(JSON.stringify(body)); }
 function fail(res, status, message) { send(res, status, { error: message }); }
@@ -31,10 +39,59 @@ async function route(req, res) {
     if (req.method === 'GET' && path === '/api/purchases') return send(res, 200, (await query('select po.id,po.order_number,s.name supplier_name,po.status,po.ordered_at,po.grand_total from public.purchase_orders po join public.suppliers s on s.id=po.supplier_id where po.branch_id=$1 order by po.ordered_at desc', [branchId])).rows);
     if (req.method === 'GET' && path === '/api/expenses') return send(res, 200, (await query('select id,expense_number,description,expense_date,amount,status,payment_method from public.expenses where branch_id=$1 order by expense_date desc', [branchId])).rows);
     if (req.method === 'GET' && path === '/api/summary') { const sales = (await query("select coalesce(sum(grand_total),0) value from public.orders where branch_id=$1 and status='paid'", [branchId])).rows[0].value; const cost = (await query("select coalesce(sum(oi.cost_total_snapshot),0) value from public.order_items oi join public.orders o on o.id=oi.order_id where o.branch_id=$1 and o.status='paid'", [branchId])).rows[0].value; const expenses = (await query("select coalesce(sum(amount),0) value from public.expenses where branch_id=$1 and status='paid'", [branchId])).rows[0].value; const stock = await inventory(branchId); const open = (await query("select count(*) value from public.purchase_orders where branch_id=$1 and status in ('submitted','approved','partially_received')", [branchId])).rows[0].value; return send(res, 200, { grossSales: Number(sales), costOfGoods: Number(cost), expenses: Number(expenses), grossProfit: Number(sales)-Number(cost)-Number(expenses), lowStockCount: stock.filter((item) => item.low_stock).length, openPurchaseOrders: Number(open) }); }
+    if (req.method === 'GET' && path === '/api/cash-session') {
+      const terminalId = url.searchParams.get('terminal_id') || TERMINAL_ID;
+      const session = (await query("select id,branch_id,terminal_id,opening_cash,expected_cash,closing_cash,difference,status,opened_at from public.cash_sessions where branch_id=$1 and terminal_id=$2 and status='open' order by opened_at desc limit 1", [branchId, terminalId])).rows[0] ?? null;
+      const movements = session ? (await query('select id,movement_type,amount,direction,reference_id,note,created_at from public.cash_movements where cash_session_id=$1 order by created_at', [session.id])).rows : [];
+      return send(res, 200, { session, movements });
+    }
     if (req.method === 'GET' && path.startsWith('/api/purchase-orders/') && path.endsWith('/items')) return send(res, 200, (await query('select inventory_item_id,quantity_ordered,quantity_received,unit_cost from public.purchase_order_items where purchase_order_id=$1 order by id', [path.split('/')[3]])).rows);
     if (req.method !== 'POST') return fail(res, 404, 'not_found');
     const input = await readBody(req); const client = await pool.connect();
     try {
+      if (path === '/api/cash-sessions') {
+        const sessionId = id();
+        const branchId = input.branchId || BRANCH_ID;
+        const terminalId = input.terminalId || TERMINAL_ID;
+        const openingCash = Number(input.openingCash);
+        if (!Number.isFinite(openingCash) || openingCash < 0) return fail(res, 422, 'invalid_opening_cash');
+        const terminal = (await client.query('select id from public.terminals where id=$1 and branch_id=$2 and active', [terminalId, branchId])).rows[0];
+        if (!terminal) return fail(res, 422, 'terminal_branch_mismatch');
+        await client.query('begin');
+        const existing = (await client.query("select id from public.cash_sessions where terminal_id=$1 and status='open'", [terminalId])).rows[0];
+        if (existing) { await client.query('rollback'); return fail(res, 409, 'cash_session_already_open'); }
+        await client.query('insert into public.cash_sessions (id,branch_id,terminal_id,opened_by,opening_cash,expected_cash) values ($1,$2,$3,$4,$5,$5)', [sessionId, branchId, terminalId, LOCAL_USER_ID, openingCash]);
+        await client.query('insert into public.cash_movements (cash_session_id,branch_id,movement_type,amount,direction,note,created_by) values ($1,$2,$3,$4,$5,$6,$7)', [sessionId, branchId, 'float', openingCash, 'in', 'เงินสดเริ่มกะ', LOCAL_USER_ID]);
+        await audit(client, 'open_cash_session', 'cash_session', sessionId, { openingCash, terminalId }, branchId);
+        await client.query('commit');
+        return send(res, 201, { id: sessionId });
+      }
+      if (path.startsWith('/api/cash-sessions/') && path.endsWith('/movements')) {
+        const sessionId = path.split('/')[3];
+        const session = (await client.query("select id,branch_id,status from public.cash_sessions where id=$1", [sessionId])).rows[0];
+        if (!session || session.status !== 'open') return fail(res, 422, 'cash_session_not_open');
+        if (Number(input.amount) <= 0 || !['in', 'out'].includes(input.direction) || !['expense', 'withdrawal', 'adjustment'].includes(input.movementType)) return fail(res, 422, 'invalid_cash_movement');
+        const movementId = id();
+        await client.query('begin');
+        await client.query('insert into public.cash_movements (id,cash_session_id,branch_id,movement_type,amount,direction,note,created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)', [movementId, sessionId, session.branch_id, input.movementType, Number(input.amount), input.direction, input.note || '', LOCAL_USER_ID]);
+        await client.query("update public.cash_sessions set expected_cash=expected_cash+case when $1='in' then $2 else -$2 end where id=$3", [input.direction, Number(input.amount), sessionId]);
+        await audit(client, 'record_cash_movement', 'cash_session', sessionId, { movementType: input.movementType, amount: Number(input.amount), direction: input.direction }, session.branch_id);
+        await client.query('commit');
+        return send(res, 201, { id: movementId });
+      }
+      if (path.startsWith('/api/cash-sessions/') && path.endsWith('/close')) {
+        const sessionId = path.split('/')[3];
+        await client.query('begin');
+        const session = (await client.query("select * from public.cash_sessions where id=$1 and status='open'", [sessionId])).rows[0];
+        if (!session) { await client.query('rollback'); return fail(res, 422, 'cash_session_not_open'); }
+        const expected = Number((await client.query("select round(coalesce(sum(case when direction='in' then amount else -amount end),0),2) value from public.cash_movements where cash_session_id=$1", [sessionId])).rows[0].value);
+        const closing = Number(input.closingCash);
+        if (!Number.isFinite(closing) || closing < 0) { await client.query('rollback'); return fail(res, 422, 'invalid_closing_cash'); }
+        await client.query('update public.cash_sessions set expected_cash=$1,closing_cash=$2,difference=$3,status=\'closed\',closed_by=$4,closed_at=now() where id=$5', [expected, closing, closing - expected, LOCAL_USER_ID, sessionId]);
+        await audit(client, 'close_cash_session', 'cash_session', sessionId, { expectedCash: expected, closingCash: closing, difference: closing - expected }, session.branch_id);
+        await client.query('commit');
+        return send(res, 200, { expectedCash: expected, closingCash: closing, difference: closing - expected });
+      }
       if (path === '/api/inventory-items') { const itemId=id(); await client.query('begin'); await client.query('insert into public.inventory_items (id,organization_id,sku,name_th,name_en,unit,base_unit,purchase_unit,purchase_to_base,reorder_point,reorder_quantity) values ($1,$2,$3,$4,$5,$6,$6,$7,$8,$9,$10)', [itemId,ORG_ID,input.sku,input.nameTh,input.nameEn||'',input.baseUnit,input.purchaseUnit,Number(input.purchaseToBase),Number(input.reorderPoint||0),Number(input.reorderQuantity||0)]); await client.query('insert into public.branch_inventory (branch_id,inventory_item_id,reorder_point,updated_at) values ($1,$2,$3,now())', [BRANCH_ID,itemId,Number(input.reorderPoint||0)]); await audit(client,'create_inventory_item','inventory_item',itemId,{sku:input.sku}); await client.query('commit'); return send(res,201,{id:itemId}); }
       if (path === '/api/suppliers') { const supplierId=id(); await client.query('insert into public.suppliers (id,organization_id,code,name,contact_name,phone,email) values ($1,$2,$3,$4,$5,$6,$7)', [supplierId,ORG_ID,input.code,input.name,input.contactName||'',input.phone||'',input.email||'']); await audit(client,'create_supplier','supplier',supplierId,{code:input.code}); return send(res,201,{id:supplierId}); }
       if (path === '/api/products') { const productId=id(); await client.query('begin'); await client.query('insert into public.products (id,organization_id,category_id,sku,name_th,name_en) values ($1,$2,$3,$4,$5,$6)', [productId,ORG_ID,input.categoryId,input.sku,input.nameTh,input.nameEn||'']); await client.query('insert into public.product_prices (id,product_id,branch_id,price,effective_from) values ($1,$2,$3,$4,now())', [id(),productId,BRANCH_ID,Number(input.price)]); await audit(client,'create_product','product',productId,{sku:input.sku}); await client.query('commit'); return send(res,201,{id:productId}); }
@@ -88,4 +145,4 @@ async function route(req, res) {
 }
 
 const server = http.createServer((req,res) => { void route(req,res); });
-server.listen(PORT, '0.0.0.0', () => console.log(`Synkolab local PostgreSQL API: http://127.0.0.1:${PORT}/api/health`));
+ensureLocalIdentity().then(() => server.listen(PORT, '0.0.0.0', () => console.log(`Synkolab local PostgreSQL API: http://127.0.0.1:${PORT}/api/health`))).catch((error) => { console.error('Synkolab local PostgreSQL API startup failed', error); process.exitCode = 1; });

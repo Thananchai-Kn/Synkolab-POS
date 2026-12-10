@@ -11,6 +11,7 @@
     "local:db:postgres": "docker compose -f docker-compose.local.yml up -d --build",
     "local:db:down": "docker compose -f docker-compose.local.yml down",
     "local:sqlite": "node local-db/server.mjs",
+    "verify:local": "node scripts/verify-local-api.mjs",
     "build": "tsc -b && vite build",
     "test": "node --test tests/*.test.mjs"
   },

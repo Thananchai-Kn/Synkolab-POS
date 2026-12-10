@@ -1,4 +1,26 @@
-export type StoreOperationsTab = 'dashboard' | 'products' | 'ingredients' | 'suppliers' | 'purchases' | 'inventory' | 'expenses' | 'reports';
+export type StoreOperationsTab = 'dashboard' | 'products' | 'ingredients' | 'suppliers' | 'purchases' | 'inventory' | 'expenses' | 'cash' | 'reports';
+
+export interface CashSession {
+  id: string;
+  branch_id: string;
+  terminal_id: string;
+  opening_cash: number;
+  expected_cash: number;
+  closing_cash: number | null;
+  difference: number | null;
+  status: 'open' | 'closed' | 'voided';
+  opened_at: string;
+}
+
+export interface CashMovement {
+  id: string;
+  movement_type: string;
+  amount: number;
+  direction: 'in' | 'out';
+  reference_id?: string | null;
+  note: string;
+  created_at: string;
+}
 
 export interface InventoryStatus {
   branch_id: string;
