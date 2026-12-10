@@ -1,6 +1,23 @@
 export type ServiceType = 'dine_in' | 'takeaway';
 export type PaymentMethod = 'cash' | 'qr';
 
+export interface ModifierOption {
+  id: string;
+  name_th: string;
+  name_en: string;
+  price_delta: number;
+  sort_order: number;
+}
+
+export interface ModifierGroup {
+  id: string;
+  name_th: string;
+  name_en: string;
+  min_select: number;
+  max_select: number;
+  options: ModifierOption[];
+}
+
 export interface Product {
   id: string;
   sku: string;
@@ -9,6 +26,7 @@ export interface Product {
   price: number;
   category: string;
   image_path?: string | null;
+  modifierGroups?: ModifierGroup[];
 }
 
 export interface CartItem {

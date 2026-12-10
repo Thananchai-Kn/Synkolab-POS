@@ -155,6 +155,20 @@ test('customer display shares the live order with staff tabs', async () => {
   assert.match(sharedOrder, /synkolab-pos-shared-order-v1/);
 });
 
+test('modifier catalog and price snapshots are wired through local PostgreSQL', async () => {
+  const types = await readFile(new URL('../src/types/pos.ts', import.meta.url), 'utf8');
+  const catalog = await readFile(new URL('../src/lib/catalogRepository.ts', import.meta.url), 'utf8');
+  const api = await readFile(new URL('../local-postgres/server.mjs', import.meta.url), 'utf8');
+  const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(types, /ModifierGroup/);
+  assert.match(catalog, /\/modifiers\?branch_id/);
+  assert.match(api, /\/api\/modifiers/);
+  assert.match(api, /order_item_modifiers/);
+  assert.match(api, /modifier_total_snapshot/);
+  assert.match(app, /ModifierPicker/);
+  assert.match(api, /modifier_not_available/);
+});
+
 test('dependency-free local preview exposes all three POS views', async () => {
   const preview = await readFile(new URL('../local-preview/index.html', import.meta.url), 'utf8');
   const server = await readFile(new URL('../local-preview/server.mjs', import.meta.url), 'utf8');
