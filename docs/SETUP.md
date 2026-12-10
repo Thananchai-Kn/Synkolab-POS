@@ -8,7 +8,7 @@ npm install
 
 ## 2. Create a Supabase project
 
-Create a new Supabase project dedicated to POS. Do not point it at the backoffice MySQL database and do not commit credentials.
+Create a new Supabase project dedicated to POS. Staff POS, Customer Display, and Store Operations use this same project. Do not point it at the old backoffice MySQL database and do not commit credentials.
 
 Apply the migration and demo seed using the Supabase CLI or SQL editor:
 
@@ -61,7 +61,7 @@ The preview provides three separate local URLs:
 
 - `?view=staff` — Staff POS
 - `?view=customer` — Customer menu and customization
-- `?view=backoffice` — Back Office
+- `?view=operations` — Store Operations (legacy alias: `?view=backoffice`)
 
 Each URL shows a local login screen before entering the view. There is no shared sidebar; open the required URL directly. After login, the customer and staff views share the same demo order through `BroadcastChannel` with `localStorage` fallback. This is local-only demo synchronization and does not write to Supabase.
 

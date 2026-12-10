@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const migration = await readFile(new URL('../supabase/migrations/20261209000100_pos_v1_core.sql', import.meta.url), 'utf8');
+const storeOperationsMigration = await readFile(new URL('../supabase/migrations/20261210000200_store_operations_core.sql', import.meta.url), 'utf8');
+const seed = await readFile(new URL('../supabase/seed/001_demo_data.sql', import.meta.url), 'utf8');
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
 test('project uses the intended frontend stack', () => {
@@ -22,6 +24,20 @@ test('migration includes tenant isolation and realtime setup', () => {
   assert.match(migration, /enable row level security/);
   assert.match(migration, /has_branch_role/);
   assert.match(migration, /supabase_realtime/);
+});
+
+test('Store Operations schema covers stock, purchasing, costing and finance in the same POS database', () => {
+  for (const table of ['suppliers', 'branch_inventory', 'inventory_lots', 'product_costs', 'recipe_versions', 'purchase_orders', 'purchase_receipts', 'expense_categories', 'expenses', 'financial_entries', 'cash_sessions']) {
+    assert.match(storeOperationsMigration, new RegExp(`create table if not exists public\\.${table}`));
+  }
+  assert.match(storeOperationsMigration, /unit_cost_snapshot/);
+  assert.match(storeOperationsMigration, /cost_total_snapshot/);
+  assert.match(storeOperationsMigration, /enable row level security/);
+  assert.match(storeOperationsMigration, /v_inventory_status/);
+  assert.match(storeOperationsMigration, /v_profit_loss_daily/);
+  assert.match(seed, /SANIT Coffee Supply/);
+  assert.match(seed, /เมล็ดกาแฟคั่วกลาง/);
+  assert.match(seed, /expense_categories/);
 });
 
 test('repository contains no committed secret values', async () => {
@@ -46,6 +62,8 @@ test('dependency-free local preview exposes all three POS views', async () => {
   assert.match(preview, /staff/);
   assert.match(preview, /view==='customer'/);
   assert.match(preview, /view==='backoffice'/);
+  assert.match(preview, /ระบบจัดการร้าน/);
+  assert.match(preview, /Store Operations/);
   assert.match(preview, /เข้าสู่ระบบพนักงาน/);
   assert.match(preview, /จอลูกค้า/);
   assert.match(preview, /ระบบหลังบ้าน/);

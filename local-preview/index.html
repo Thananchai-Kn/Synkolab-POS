@@ -42,8 +42,9 @@
     function readSession(){try{return JSON.parse(localStorage.getItem(SESSION_PREFIX+view)||'null')}catch{return null}}
     function login(){session={view,loggedInAt:new Date().toISOString()};localStorage.setItem(SESSION_PREFIX+view,JSON.stringify(session));render()}
     function logout(){localStorage.removeItem(SESSION_PREFIX+view);session=null;render()}
-    function loginLabel(){return view==='customer'?'เข้าสู่จอลูกค้า':view==='backoffice'?'เข้าสู่ระบบหลังบ้าน':'เข้าสู่ระบบพนักงาน'}
-    function loginPage(){const title=view==='customer'?'จอลูกค้า':view==='backoffice'?'ระบบหลังบ้าน':'จอพนักงาน';const description=view==='customer'?'เข้าสู่เมนูสำหรับลูกค้าเพื่อเลือกสินค้าและปรับแต่งรายการ':view==='backoffice'?'เข้าสู่พื้นที่จัดการสินค้า สาขา พนักงาน และรายงาน':'เข้าสู่พื้นที่ขายสำหรับรับออร์เดอร์และชำระเงิน';return`<main class="auth-page"><section class="auth-card"><div class="auth-mark"><span class="brand">SYNKOLAB</span><span class="brand-sub">SANIT Coffee & Bar</span></div><h1>${title}</h1><p>${description}</p><div class="auth-actions"><button class="primary-action" onclick="login()">${loginLabel()}</button></div><div class="auth-note">Local Preview · การเข้าสู่ระบบนี้เป็นโหมดจำลองสำหรับทดสอบหน้าจอและการซิงค์ระหว่างแท็บ</div></section></main>`}
+    function isOperationsView(){return view==='operations'||view==='backoffice'}
+    function loginLabel(){return view==='customer'?'เข้าสู่จอลูกค้า':isOperationsView()?'เข้าสู่ระบบจัดการร้าน':'เข้าสู่ระบบพนักงาน'}
+    function loginPage(){const title=view==='customer'?'จอลูกค้า':isOperationsView()?'ระบบจัดการร้าน':'จอพนักงาน';const description=view==='customer'?'เข้าสู่เมนูสำหรับลูกค้าเพื่อเลือกสินค้าและปรับแต่งรายการ':isOperationsView()?'เข้าสู่พื้นที่จัดการสินค้า วัตถุดิบ การจัดซื้อ สต็อก และการเงิน':'เข้าสู่พื้นที่ขายสำหรับรับออร์เดอร์และชำระเงิน';return`<main class="auth-page"><section class="auth-card"><div class="auth-mark"><span class="brand">SYNKOLAB</span><span class="brand-sub">SANIT Coffee & Bar</span></div><h1>${title}</h1><p>${description}</p><div class="auth-actions"><button class="primary-action" onclick="login()">${loginLabel()}</button></div><div class="auth-note">Local Preview · การเข้าสู่ระบบนี้เป็นโหมดจำลองสำหรับทดสอบหน้าจอและการซิงค์ระหว่างแท็บ</div></section></main>`}
     function readOrder(){try{const parsed=JSON.parse(localStorage.getItem(STORE)||'null');return parsed?.items?parsed:defaultOrder()}catch{return defaultOrder()}}
     function applyOrder(next){if(!next?.items)return;order=next;render()}
     function commit(mutator){const latest=readOrder();mutator(latest);latest.updatedAt=new Date().toISOString();order=latest;localStorage.setItem(STORE,JSON.stringify(latest));channel?.postMessage({...latest,source:'local-preview'});render()}
@@ -73,7 +74,7 @@
     function summarizeOrder(){commit(next=>{if(next.items.length)next.stage='summary'})}
     function payOrder(method){commit(next=>{next.stage='paid';next.payment={method,paidAt:new Date().toISOString()}})}
     function resetOrder(){commit(next=>{Object.assign(next,defaultOrder(),{id:'LOCAL-'+String(Date.now()).slice(-6)})})}
-    function render(){document.getElementById('root').innerHTML=session?(view==='customer'?customer():view==='backoffice'?backoffice():staff())+modal():loginPage()}
+    function render(){const page=view==='customer'?customer():isOperationsView()?backoffice():staff();document.getElementById('root').innerHTML=session?((isOperationsView()?page.replaceAll('Back Office','Store Operations').replaceAll('ระบบหลังบ้าน','ระบบจัดการร้าน').replaceAll('BACK OFFICE','STORE OPERATIONS'):page)+modal()):loginPage()}
     window.addEventListener('popstate',()=>{view=new URLSearchParams(location.search).get('view')||'staff';render()});render();
   </script>
 </body>

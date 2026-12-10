@@ -25,5 +25,5 @@ const server = http.createServer(async (request, response) => {
 
 server.listen(port, '127.0.0.1', () => {
   console.log(`Synkolab POS local preview: http://localhost:${port}`);
-  console.log('Views: ?view=staff, ?view=customer, ?view=backoffice');
+  console.log('Views: ?view=staff, ?view=customer, ?view=operations (legacy alias: ?view=backoffice)');
 });

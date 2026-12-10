@@ -2,7 +2,7 @@
 
 ## Scope
 
-This is a new POS project for SANIT Coffee & Bar. It is intentionally independent from `synkolab-backoffice`; it does not read, write, or migrate the backoffice MySQL database.
+This is the Synkolab POS project for SANIT Coffee & Bar. Staff POS, Customer Display, and Store Operations are modules of the same product and use the same Supabase/PostgreSQL database. The existing `synkolab-backoffice` repository is not imported or modified; this repository owns the Store Operations module for POS operations.
 
 The GitHub repository currently exposes a single `index.html` baseline. The new project keeps the existing POS product direction as the reference and introduces a maintainable React/TypeScript structure around it. A full feature-by-feature merge of the old single-file implementation still requires a successful checkout of the source in an environment with GitHub network access.
 
@@ -10,8 +10,8 @@ The GitHub repository currently exposes a single `index.html` baseline. The new 
 
 ```text
 Staff POS (React + Vite + PWA) ─┐
-                               ├─ Supabase Auth / Postgres / Realtime / Storage
-Customer Display (tablet) ─────┘
+Customer Display (tablet) ─────┼─ Supabase Auth / Postgres / Realtime / Storage
+Store Operations (desktop) ────┘
                                └─ Android Kotlin print bridge (future)
 
 IndexedDB offline queue ── sync by client_order_id ── create_order RPC
@@ -24,10 +24,11 @@ IndexedDB offline queue ── sync by client_order_id ── create_order RPC
 | Organization, branch, terminal, staff role | Supabase POS database |
 | Product, category, modifier, price | Supabase POS database |
 | Order, item, modifier snapshot, payment | Supabase POS database |
-| Inventory item, recipe, movement | Supabase POS database |
+| Inventory item, recipe, movement, purchase, supplier | Supabase POS database |
+| Sales, payments, expenses, cash reconciliation, reports | Supabase POS database |
 | Offline queue | IndexedDB on each terminal |
 | Receipt/thermal printer | Browser bridge now; Android bridge later |
-| Backoffice documents and finance | Separate existing project, out of scope |
+| Store Operations screens and finance | This POS project, same database |
 
 ## ER diagram
 
@@ -52,6 +53,14 @@ erDiagram
   orders ||--o{ payments : settles
   products ||--o{ recipes : consumes
   inventory_items ||--o{ recipes : supplies
+  organizations ||--o{ suppliers : owns
+  branches ||--o{ purchase_orders : places
+  suppliers ||--o{ purchase_orders : receives
+  purchase_orders ||--o{ purchase_order_items : contains
+  purchase_orders ||--o{ purchase_receipts : receives
+  organizations ||--o{ expense_categories : defines
+  branches ||--o{ expenses : records
+  branches ||--o{ cash_sessions : closes
   orders ||--o{ inventory_movements : causes
 ```
 
@@ -61,12 +70,12 @@ erDiagram
 2. `create_order` is a server-side RPC. It re-reads the active branch price and writes product name, SKU, base price, modifier price, and line total snapshots into the order.
 3. The client writes to IndexedDB when offline or when Supabase temporarily fails. The same payload is retried when online.
 4. RLS is enabled for every application table. Branch access is determined from `branch_members`, not from hidden UI controls.
-5. Realtime is enabled for order, payment, terminal, and item tables. Customer Display should subscribe to the same branch after authentication is added.
+5. Realtime is enabled for order, payment, terminal, inventory, purchase, and expense tables. Customer Display and Store Operations subscribe to the same organization/branch after authentication is added.
 
 ## Current limitations
 
 - The migration and UI are an alpha foundation, not production certification.
-- A manager-only Back Office UI is not implemented yet; staff authentication and database-backed catalog loading are now wired in the alpha client.
+- The Store Operations UI is being implemented in phases; this migration adds its shared data foundation without changing the production entrypoint.
 - Product cards currently use neutral placeholders until image storage and real catalog content are approved.
 - QR payment is represented as a pending payment method; provider verification/webhook is not connected.
 - Thermal ESC/POS, cash drawer, LAN discovery, and Android print bridge are future adapters.
